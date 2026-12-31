@@ -266,13 +266,12 @@ internal fun UsageScreen(client: T3ClientImpl, server: T3Server, close: () -> Un
 internal fun AppTabs(current: Int, select: (Int) -> Unit) {
     if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) return
     val labels =
-        listOf(tr("Progetti", "Projects"), "Chat", tr("Sessione", "Session"), tr("Voce", "Voice"))
+        listOf(tr("Progetti", "Projects"), tr("Utilizzo", "Usage"), tr("Impostazioni", "Settings"))
     val icons =
         listOf(
             Icons.Rounded.Folder,
-            Icons.Rounded.ChatBubbleOutline,
-            Icons.Rounded.Tune,
-            Icons.Rounded.GraphicEq,
+            Icons.Rounded.Speed,
+            Icons.Rounded.Settings,
         )
     NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
         icons.forEachIndexed { i, icon ->

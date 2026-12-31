@@ -11,10 +11,13 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.t3.mobile.net.*
@@ -37,8 +40,8 @@ internal fun WorkspacePanel(
     panel: Panel,
     close: () -> Unit,
 ) {
-    var path by remember { mutableStateOf("") }
-    var file by remember { mutableStateOf(false) }
+    var path by rememberSaveable { mutableStateOf("") }
+    var file by rememberSaveable { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var writable by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -53,6 +56,14 @@ internal fun WorkspacePanel(
     var running by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val server = remember { client.activeServerId.value }
+    var selected by remember { mutableStateOf<FileEntry?>(null) }
+    var transferring by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun report(message: String) {
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    val files =
+        remember(server, cwd) { server?.let { WorkspaceFiles(client as T3ClientImpl, it, cwd) } }
     fun rpc() = (client as T3ClientImpl).workspaceSession(server)
     fun terminal() = jsonOf("threadId" to requireNotNull(thread).id, "terminalId" to "cadenza")
     fun write(data: String) {
@@ -68,7 +79,7 @@ internal fun WorkspacePanel(
         }
     }
     fun back() {
-        if (saving) return
+        if (saving || transferring) return
         if (editing) {
             if (newText != output) discard = true else editing = false
             return
@@ -246,15 +257,35 @@ internal fun WorkspacePanel(
                     Text(tr("Salva", "Save"))
                 }
             } else {
-                if (writable && file)
+                if (writable && file && !transferring)
                     Glyph(Icons.Rounded.Edit, tr("Modifica", "Edit")) {
                         newText = output
                         editing = true
                     }
-                Glyph(Icons.Rounded.Refresh, tr("Aggiorna", "Refresh")) { reload++ }
+                if (file && files != null)
+                    IconButton({ selected = FileEntry(path, false) }, enabled = !transferring) {
+                        Icon(Icons.Rounded.MoreVert, tr("Azioni file", "File actions"))
+                    }
+                IconButton({ reload++ }, enabled = !transferring) {
+                    Icon(Icons.Rounded.Refresh, tr("Aggiorna", "Refresh"))
+                }
             }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (panel == Panel.FILES && files != null && !editing) {
+            FileActions(
+                files,
+                path,
+                file,
+                selected,
+                { selected = it },
+                transferring,
+                { transferring = it },
+                { reload++ },
+                ::report,
+                ::report,
+            )
+        }
+        if (loading || transferring) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = colors.error) }
         if (editing) {
             TextField(
@@ -267,12 +298,33 @@ internal fun WorkspacePanel(
             )
         } else if (panel == Panel.FILES && !file)
             LazyColumn(Modifier.weight(1f)) {
-                items(entries) { (name, folder) ->
+                if (entries.isEmpty() && !loading && error == null)
+                    item {
+                        Text(
+                            tr("Cartella vuota", "Empty folder"),
+                            Modifier.padding(16.dp),
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                items(entries, key = { it.first }) { (name, folder) ->
+                    val entry = FileEntry(name, folder)
                     ListItem(
-                        { Text(name.substringAfterLast('/')) },
-                        Modifier.clickable {
-                            path = name
-                            file = !folder
+                        { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        Modifier.combinedClickable(
+                            enabled = !transferring,
+                            onClick = {
+                                path = name
+                                file = !folder
+                            },
+                            onLongClick = { selected = entry },
+                        ),
+                        trailingContent = {
+                            IconButton({ selected = entry }, enabled = !transferring) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    tr("Azioni", "Actions") + " · " + entry.name,
+                                )
+                            }
                         },
                         leadingContent = {
                             Icon(

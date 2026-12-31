@@ -29,16 +29,18 @@ Sul computer genera un codice in T3 Code, nelle impostazioni di condivisione e a
 
 L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di orchestrazione 2. Sono disponibili più computer, ricerca e filtri, progetti, chat in streaming, modelli e opzioni, worktree, allegati, coda, approvazioni e domande. Il pulsante cartella accanto alle impostazioni della conversazione apre i file, le modifiche Git e un terminale a righe. Le bozze restano in memoria finché è attiva la sessione dell'app.
 
-## Funzioni della versione 0.4.0
+## Funzioni della versione 0.5.0
 
 - In Progetti le attività in corso sono in cima. Le sigle indicano il progetto e le piccole icone indicano gli agenti identificati dal computer. Su server senza cronologia potresti dover aprire una chat per vederli entrambi.
-- Il tachimetro della Home mostra le quote per tutti i progetti del computer selezionato. Alcuni provider non comunicano questo dato. Il comando Aggiorna richiede una nuova lettura.
+- La barra principale contiene Progetti, Utilizzo e Impostazioni e scompare dentro le chat. Utilizzo mostra le quote per tutti i progetti del computer selezionato. Alcuni provider non comunicano questo dato. Il comando Aggiorna richiede una nuova lettura.
 - Tocca il nome di un progetto per sfogliarne le cartelle. Il terminale usa una conversazione esistente. Per un worktree apri gli strumenti direttamente dalla sua chat.
 - In chat l’attività corrente scorre con i messaggi. Gli output lunghi hanno uno scorrimento interno e un pulsante per richiuderli. Tieni premuto un messaggio per citarlo, copiarlo, selezionare il testo, inserirlo nella bozza o condividerlo.
-
-- In Sessione puoi cercare un modello e modificare permessi, piano e opzioni disponibili. Conferma con Applica.
+- In Sessione tocca il nome di un provider per espandere i suoi modelli o usa la ricerca. Puoi regolare il livello di ragionamento, i permessi e le altre opzioni supportate dal modello. Conferma con Applica.
 - Puoi filtrare le conversazioni non lette, cercare nei messaggi caricati, copiare, condividere e ascoltare le risposte.
 - Gli strumenti del progetto permettono di ripristinare conversazioni archiviate, consultare workflow, issue e pull request e gestire attività pianificate. Per intervenire su issue e pull request apri il collegamento al servizio.
+- In File apri il menu accanto a un elemento per scaricarlo, copiarne nome o percorso oppure copiarlo in un’altra cartella. Per incollare, raggiungi la destinazione nello stesso progetto e tocca Incolla. Puoi cambiare il nome prima di confermare. Carica importa un file dal telefono. Nuovo file permette anche di creare le sottocartelle che lo conterranno.
+- Copia e caricamento accettano fino a 8 MiB per file. Sui server senza trasferimento binario funzionano solo con testo UTF-8. Il download supporta anche file binari. Le cartelle si scaricano come ZIP. Copia e ZIP accettano fino a 2.000 elementi e 64 MiB per cartella, esclusi i percorsi che il server omette, come `.git` e i collegamenti interrotti.
+- Le cartelle vuote si possono scaricare in ZIP ma impediscono la copia. I nomi occupati vengono controllati prima della scrittura. Il server non garantisce l’esclusività se un altro utente crea lo stesso file in quell’istante. Se interrompi una copia, i file già scritti restano nella destinazione.
 - L’editor salva file di testo piccoli e completi su server abilitati alla scrittura. Se il contenuto remoto cambia, riapri il file prima di salvare.
 - Le impostazioni includono tema, colori dinamici, dimensione del testo e avvisi in primo piano. Non sono disponibili notifiche push. Il terminale a righe non emula un terminale VT completo.
 
@@ -46,7 +48,7 @@ L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di 
 
 TinyASR è il motore predefinito. Il riconoscimento vocale Android opzionale può trasmettere audio al servizio configurato sul telefono. Le indicazioni offline seguenti valgono per TinyASR.
 
-Puoi aprire la bozza offline anche senza abbinamento. Seleziona italiano o inglese, tocca il microfono e parla. TinyASR mostra una trascrizione provvisoria durante la registrazione. Il quadrato ferma la dettatura e avvia una rilettura completa che inserisce il testo finale una sola volta. L’anteprima continua richiede più lavoro al processore e può aumentare il consumo della batteria. La X annulla. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
+Puoi aprire la bozza offline anche senza abbinamento. Seleziona italiano o inglese, tocca il microfono e parla. In chat TinyASR aggiorna il testo direttamente nel campo del messaggio, al cursore o al posto della selezione. Il quadrato ferma la dettatura e avvia una rilettura completa che inserisce il testo finale una sola volta. L’anteprima continua richiede più lavoro al processore e può aumentare il consumo della batteria. La X annulla e ripristina la bozza. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
 
 Il modello Telegram TinyASR `en-es-it-pt` e Silero VAD sono inclusi nell'APK, insieme alle licenze Apache 2.0 e MIT. Per rigenerarli da [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) servono Rust, NDK r28 o successivo e i target Android.
 
@@ -66,4 +68,4 @@ Il test di dettatura usa audio sintetico Piper in italiano e inglese incluso sol
 
 ## Limiti
 
-Questa versione copre il flusso principale di lavoro remoto. Mancano ancora funzionalità dei client originali come accesso T3 Connect senza codice di abbinamento, notifiche push, browser integrato, gestione completa di issue e pull request, automazioni e provider vocali cloud. Il terminale testuale non emula un terminale VT completo. Il visualizzatore file è in sola lettura.
+Questa versione copre il flusso principale di lavoro remoto. Mancano ancora funzionalità dei client originali come accesso T3 Connect senza codice di abbinamento, notifiche push, browser integrato, gestione completa di issue e pull request, automazioni e provider vocali cloud. Il terminale testuale non emula un terminale VT completo. Il server non offre comandi per eliminare o rinominare file e cartelle.

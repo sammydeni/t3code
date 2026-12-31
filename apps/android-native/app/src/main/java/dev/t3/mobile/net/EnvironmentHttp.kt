@@ -1,6 +1,9 @@
 package dev.t3.mobile.net
 
 import java.io.IOException
+import java.io.OutputStream
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -103,6 +106,28 @@ internal class EnvironmentHttp(client: OkHttpClient) {
         if (url == null || url.host != base.host || url.port != base.port) throw notT3()
         execute(Request.Builder().url(url).post(bytes.toRequestBody()).build()).use { response ->
             if (!response.isSuccessful) throw failure(response, bodyOf(response), null)
+        }
+    }
+
+    /** Asset links are already signed. Never attach credentials or follow redirects. */
+    suspend fun download(base:HttpUrl, relativeUrl:String, out:OutputStream, expected:Long){
+        val url=base.resolve(relativeUrl)
+        if (!relativeUrl.startsWith("/api/assets/") || url==null || url.scheme!=base.scheme ||
+            url.host!=base.host || url.port!=base.port || !url.encodedPath.startsWith("/api/assets/")) throw notT3()
+        execute(Request.Builder().url(url).build()).use { response->
+            if(!response.isSuccessful)throw failure(response,bodyOf(response),null)
+            val source=response.body?.byteStream()?:throw notT3()
+            val buffer=ByteArray(65536)
+            var remaining=expected
+            while(true){
+                coroutineContext.ensureActive()
+                val count=source.read(buffer)
+                if(count<0)break
+                remaining-=count
+                if(remaining<0)break
+                out.write(buffer,0,count)
+            }
+            if(remaining!=0L)throw T3Exception(T3Exception.Kind.REJECTED,"File size changed during download.")
         }
     }
 

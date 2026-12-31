@@ -435,16 +435,35 @@ private fun TaskDialog(
                                 ?: tr("Seleziona modello", "Choose model")
                         )
                     }
+                    var group by remember(picker) { mutableStateOf<String?>(null) }
                     DropdownMenu(picker, { picker = false }) {
-                        models.forEach { (m, label) ->
-                            DropdownMenuItem(
-                                { Text(label) },
-                                {
-                                    chosen = m
-                                    picker = false
-                                },
-                            )
-                        }
+                        providers
+                            .filter { p -> models.any { it.first.instanceId == p.instanceId } }
+                            .forEach { p ->
+                                val expanded = group == p.instanceId
+                                DropdownMenuItem(
+                                    { Text(p.name) },
+                                    { group = if (expanded) null else p.instanceId },
+                                    leadingIcon = { AgentMark(p.driver, p.name) },
+                                    trailingIcon = {
+                                        Icon(
+                                            if (expanded) Icons.Rounded.ExpandLess
+                                            else Icons.Rounded.ExpandMore,
+                                            null,
+                                        )
+                                    },
+                                )
+                                if (expanded)
+                                    p.models.forEach { item ->
+                                        DropdownMenuItem(
+                                            { Text(item.name) },
+                                            {
+                                                chosen = ModelChoice(p.instanceId, item.slug)
+                                                picker = false
+                                            },
+                                        )
+                                    }
+                            }
                     }
                 }
                 error?.let { Text(it, color = colors.error) }

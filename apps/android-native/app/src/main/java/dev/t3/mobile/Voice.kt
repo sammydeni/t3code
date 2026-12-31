@@ -5,22 +5,14 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.t3.mobile.voice.Dictation
@@ -34,8 +26,8 @@ fun VoiceControls(
     append: (String) -> Unit,
     error: (String) -> Unit,
     language: String? = null,
-    preview: ((String) -> Unit)? = null,
-    listening: ((Boolean) -> Unit)? = null,
+    preview: (String) -> Unit,
+    listening: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val prefs = remember { context.getSharedPreferences("speech", Context.MODE_PRIVATE) }
@@ -43,13 +35,15 @@ fun VoiceControls(
     val selectedLanguage = language ?: lang
     val engine = remember { Dictation(context) }
     val platform = remember { PlatformDictation(context) }
-    var partial by remember { mutableStateOf("") }
+
     // The engine of the recording in progress; the preference can change under it.
     var usingPlatform by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
     var finishing by remember { mutableStateOf(false) }
     val onText by rememberUpdatedState(append)
+    val onPartial by rememberUpdatedState(preview)
+    val onListening by rememberUpdatedState(listening)
     fun cancel() {
         job?.let {
             it.cancel()
@@ -73,7 +67,14 @@ fun VoiceControls(
                 job =
                     scope.launch(start = CoroutineStart.LAZY) {
                         try {
-                            val show = { heard: String -> partial = heard }
+                            onListening(true)
+                            val recordingJob = coroutineContext.job
+                            val show: (String) -> Unit = { heard ->
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (recordingJob.isActive && job === recordingJob)
+                                        onPartial(heard)
+                                }
+                            }
                             val text =
                                 (if (usingPlatform) platform.record(selectedLanguage, show)
                                     else engine.record(selectedLanguage, show))
@@ -86,7 +87,8 @@ fun VoiceControls(
                         } catch (e: Exception) {
                             error(e.message ?: "TinyASR")
                         } finally {
-                            partial = ""
+                            onPartial("")
+                            onListening(false)
                             finishing = false
                             job = null
                         }
@@ -111,10 +113,6 @@ fun VoiceControls(
             seconds++
         }
     }
-    LaunchedEffect(partial, job) {
-        preview?.invoke(partial)
-        listening?.invoke(job != null)
-    }
     if (job != null) {
         Text(
             if (finishing) "…" else "%d:%02d".format(seconds / 60, seconds % 60),
@@ -135,7 +133,6 @@ fun VoiceControls(
         }
     if (job != null) Glyph(Icons.Rounded.Close, tr("Annulla", "Cancel"), ::cancel)
     Box {
-        if (job != null && preview == null && partial.isNotEmpty()) PartialTranscript(partial)
         FilledTonalIconButton(
             {
                 if (job == null && androidVoice && !platform.available()) {
@@ -182,49 +179,12 @@ fun VoiceControls(
     }
 }
 
-/** A preview above the microphone. Only the final transcript is added to the draft. */
-@Composable
-private fun PartialTranscript(text: String) {
-    val above = remember {
-        object : PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: IntRect,
-                windowSize: IntSize,
-                layoutDirection: LayoutDirection,
-                popupContentSize: IntSize,
-            ) =
-                IntOffset(
-                    (anchorBounds.right - popupContentSize.width).coerceAtLeast(0),
-                    (anchorBounds.top - popupContentSize.height).coerceAtLeast(0),
-                )
-        }
-    }
-    Popup(above) {
-        Surface(
-            Modifier.padding(bottom = 8.dp).widthIn(max = 320.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.surfaceContainerHighest,
-            shadowElevation = 3.dp,
-        ) {
-            // Reverse scrolling keeps the newest words in view.
-            Text(
-                text,
-                Modifier.heightIn(max = 140.dp)
-                    .verticalScroll(rememberScrollState(), reverseScrolling = true)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                style = type.bodyLarge,
-            )
-        }
-    }
-}
-
 @Composable
 fun Notebook(
     draft: String,
     edit: (String) -> Unit,
     back: () -> Unit,
     error: (String) -> Unit,
-    insert: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("speech", Context.MODE_PRIVATE) }
@@ -293,12 +253,6 @@ fun Notebook(
                 { partial = it },
                 { recording = it },
             )
-            if (insert != null && !recording) {
-                Spacer(Modifier.width(10.dp))
-                FilledIconButton(insert, enabled = draft.isNotBlank()) {
-                    Icon(Icons.Rounded.Check, tr("Inserisci nella chat", "Insert in chat"))
-                }
-            }
         }
     }
 }

@@ -56,6 +56,18 @@ internal class T3ClientImpl(
         live.value?.takeIf { it.saved.server.id == server }?.rpc
             ?: throw T3Exception(T3Exception.Kind.OFFLINE, "Not connected to the server.")
 
+    internal suspend fun downloadAsset(server:String,url:String,out:java.io.OutputStream,size:Long){
+        val current=live.value?.takeIf{it.saved.server.id==server}?:throw T3Exception(T3Exception.Kind.OFFLINE,"Disconnected")
+        http.download(current.base,url,out,size)
+    }
+
+    internal suspend fun workspaceCapability(server: String, name: String): Boolean {
+        val current = live.value?.takeIf { it.saved.server.id == server }
+        val config = current?.let { withTimeoutOrNull(5_000) { it.config.await() } }
+            ?: throw T3Exception(T3Exception.Kind.OFFLINE, "Not connected to the server.")
+        return config.obj("environment")?.obj("capabilities")?.bool(name) == true
+    }
+
     private val foreground = MutableStateFlow(true)
     /** False once the app has been in the background longer than the grace period. */
     private val awake = MutableStateFlow(true)

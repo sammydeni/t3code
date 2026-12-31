@@ -142,7 +142,7 @@ internal fun Settings(close: () -> Unit) {
                 Text(tr("Lingua dell’app", "App language"))
             }
         Text(
-            "Cadenza 0.4.0 · " +
+            "Cadenza 0.5.0 · " +
                 tr("Client non ufficiale per T3 Code", "Unofficial client for T3 Code"),
             style = type.bodySmall,
             color = colors.onSurfaceVariant,
