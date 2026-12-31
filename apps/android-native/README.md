@@ -1,0 +1,45 @@
+# Cadenza per Android
+
+Client Android indipendente e non ufficiale per T3 Code, senza affiliazione con T3 Tools. Kotlin, Jetpack Compose e Material 3 Expressive. Questo progetto Gradle è autonomo. I client originali Expo e Nitro restano nel monorepo.
+
+## Avvio
+
+Apri questa cartella in Android Studio oppure usa JDK 17 e Android SDK 36.
+
+```sh
+export ANDROID_HOME="$HOME/Android/Sdk"
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Android 9 o successivo, ARM64 o x86-64. Il pacchetto è `io.github.sammydeni.cadenza` e può convivere con l'app ufficiale. La versione debug è per le prove locali. Una distribuzione release richiede una firma propria.
+
+## Connessione
+
+Sul computer genera un codice in T3 Code, nelle impostazioni di condivisione e accesso. Scansiona il QR oppure incolla il link completo. Puoi anche inserire l'indirizzo e il codice separatamente. Usa HTTPS o una rete privata affidabile. Se usi HTTP, credenziali e contenuti viaggiano in chiaro. I token salvati sono cifrati tramite Android Keystore.
+
+L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di orchestrazione 2. Sono disponibili più computer, ricerca e filtri, progetti, chat in streaming, modelli e opzioni, worktree, allegati, coda, approvazioni e domande. Il menu della conversazione apre i file, le modifiche Git e un terminale a righe. Le bozze restano in memoria finché è attiva la sessione dell'app.
+
+## Dettatura locale
+
+Puoi aprire la bozza offline anche senza abbinamento. Seleziona IT o EN, tocca il microfono, parla e premi il quadrato per trascrivere. La X annulla. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
+
+Il modello Telegram TinyASR `en-es-it-pt` e Silero VAD sono inclusi nell'APK, insieme alle licenze Apache 2.0 e MIT. Per rigenerarli da [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) servono Rust, NDK r28 o successivo e i target Android.
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+./scripts/build-tinyasr.sh
+```
+
+## Verifica
+
+```sh
+./gradlew testDebugUnitTest lintDebug
+./gradlew connectedDebugAndroidTest
+```
+
+Il test di dettatura usa audio sintetico Piper in italiano e inglese incluso solo nell'APK dei test. Il test di integrazione WorkspaceTest è facoltativo. Richiede un server isolato sulla porta 39421, il progetto Atlas con un repository Git e un file non tracciato sample.txt contenente Cadenza. Inoltra la porta con `adb reverse tcp:39421 tcp:39421` e passa un codice monouso come argomento di strumentazione `loopbackCode`.
+
+## Limiti
+
+Questa versione copre il flusso principale di lavoro remoto. Mancano ancora funzionalità dei client originali come T3 Connect con gestione account, notifiche push, browser integrato, gestione completa di issue e pull request, automazioni e provider vocali cloud. Il terminale testuale non emula un terminale VT completo. Il visualizzatore file è in sola lettura.
