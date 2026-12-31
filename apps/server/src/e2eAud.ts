@@ -1,0 +1,43 @@
+// @ts-nocheck -- throwaway e2e proof: virtual sound cards, a recorder for each, and finding a known sound in the recording
+import * as CP from "node:child_process"; import * as FS from "node:fs"; import * as P from "node:path"; import { out } from "./e2eApp.ts"; import { sleep } from "./e2eSrv.ts"; import * as D from "./e2eDesk.ts";
+const win = process.platform === "win32", mac = process.platform === "darwin", R = 48000;
+const sh = (c, a, ms = 400_000) => { const r = CP.spawnSync(c, a, { encoding: "utf8", timeout: ms }); return `${r.stdout ?? ""}${r.stderr ?? ""}`.trim(); };
+const ps = (c, ms) => sh("pwsh", ["-NoProfile", "-Command", c], ms), one = (s, n = 900) => s.replace(/\s+/g, " ").slice(-n);
+let names = ["out1", "out2"], py;
+export const SAS = () => ["/opt/homebrew/bin/SwitchAudioSource", "/usr/local/bin/SwitchAudioSource"].find((f) => FS.existsSync(f));
+export async function outputs(tmp) {
+  if (mac) { out("sound setup " + one(sh("bash", ["-c", "export HOMEBREW_NO_AUTO_UPDATE=1; B=$(command -v brew || echo /opt/homebrew/bin/brew); $B install --quiet switchaudio-osx sox 2>&1 | tail -1; $B install --cask --quiet blackhole-2ch blackhole-16ch 2>&1 | tail -2; sudo -n killall coreaudiod; sleep 4"]))); names = ["BlackHole 2ch", "BlackHole 16ch"]; out("outputs: " + one(sh(SAS(), ["-a", "-t", "output"]))); }
+  if (win) { out("sound setup " + one(sh("pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", P.join(import.meta.dirname, "e2eWin.ps1"), tmp], 600_000), 2500)); py = P.join(import.meta.dirname, "e2eRec.py"); names = JSON.parse(FS.readFileSync(P.join(tmp, "devices.json"), "utf8")); out("outputs: " + JSON.stringify(names)); }
+  return names;
+}
+export const setDefault = (i) => { const n = names[i]; const r = mac ? sh(SAS(), ["-t", "output", "-s", n]) + sh(SAS(), ["-t", "system", "-s", n]) : win ? ps(`Import-Module AudioDeviceCmdlets; $d = Get-AudioDevice -List | ? { $_.Type -eq 'Playback' -and $_.Name -eq '${n}' }; Set-AudioDevice -ID $d.ID | Out-Null; (Get-AudioDevice -Playback).Name`) : sh("pactl", ["set-default-sink", n]) + sh("pactl", ["get-default-sink"]); return one(r, 160); };
+export const beep = (mp3) => (mac ? sh("afplay", [mp3]) : win ? ps("(New-Object Media.SoundPlayer 'C:\\Windows\\Media\\tada.wav').PlaySync()") : sh("bash", ["-c", "head -c 96000 /dev/urandom | pacat --rate=48000 --channels=1 --format=s16le"]));
+/** Records one output from now on. Every chunk keeps the wall clock time it arrived. */
+export function record(i) {
+  const n = names[i], c = mac ? CP.spawn(["/opt/homebrew/bin/sox", "/usr/local/bin/sox"].find((f) => FS.existsSync(f)), ["-q", "--buffer", "1024", "-t", "coreaudio", n, "-t", "raw", "-r", "48000", "-e", "signed", "-b", "16", "-c", "1", "-"]) : win ? CP.spawn("python", [py, n]) : CP.spawn("parec", ["--format=s16le", "--rate=48000", "--channels=1", "--latency-msec=10", "-d", n + ".monitor"]);
+  const ch = []; let total = 0, rest = Buffer.alloc(0), err = ""; c.stderr.on("data", (d) => (err += d)); c.on("error", (e) => (err += e)); c.stdout.on("data", (d) => { const t = Date.now(); d = Buffer.concat([rest, d]); const k = d.length >> 1; rest = d.subarray(k * 2); const a = new Int16Array(k); for (let j = 0; j < k; j++) a[j] = d.readInt16LE(j * 2); total += k; ch.push({ t, end: total, a }); });
+  const wall = (s) => { const x = ch.find((y) => y.end > s) ?? ch.at(-1); return x.t - ((x.end - s) / R) * 1000; };
+  const cut = (from, to) => { let s0 = null; const parts = []; for (const x of ch) { if (x.t < from || x.t > to) continue; s0 ??= x.end - x.a.length; parts.push(x.a); } const o = new Float32Array(parts.reduce((m, a) => m + a.length, 0)); let k = 0; for (const a of parts) for (const v of a) o[k++] = v / 32768; return { s0, o }; };
+  return { name: n, cut, wall, total: () => total, err: () => one(err, 300), stop: () => c.kill(), peak: (f, t) => cut(f, t).o.reduce((m, v) => Math.max(m, Math.abs(v)), 0) };
+}
+const ncc = (x, r, lag) => { let xr = 0, xx = 0; for (let i = 0; i < r.length; i++) { const v = x[lag + i] ?? 0; xr += v * r[i]; xx += v * v; } return { xr, xx }; };
+const dot = (a, b, la = 0, lb = 0) => { let s = 0; for (let i = Math.max(0, lb - la); i < a.length; i++) { const j = i + la - lb; if (j >= b.length) break; s += a[i] * b[j]; } return s; };
+const small = (a) => { const o = new Float32Array(Math.floor(a.length / 4)); for (let i = 0; i < o.length; i++) o[i] = (a[i * 4] + a[i * 4 + 1] + a[i * 4 + 2] + a[i * 4 + 3]) / 4; return o; };
+const best = (x, r) => { const xs = small(x), rs = small(r); let b = { v: -1, lag: 0 }; const rr = Math.sqrt(dot(rs, rs)); for (let l = 0; l + rs.length / 2 < xs.length; l++) { const { xr, xx } = ncc(xs, rs, l); const v = xr / (rr * Math.sqrt(xx) + 1e-3 * rr); if (v > b.v) b = { v, lag: l }; } let f = { v: -1e9, lag: 0 }; for (let l = Math.max(0, b.lag * 4 - 8); l <= b.lag * 4 + 8; l++) { const { xr } = ncc(x, r, l); if (xr > f.v) f = { v: xr, lag: l }; } return f.lag; };
+const edges = (r) => { const pk = r.reduce((m, v) => Math.max(m, Math.abs(v)), 0), t = pk * 0.01; let a = 0, b = r.length - 1; while (Math.abs(r[a]) < t) a++; while (Math.abs(r[b]) < t) b--; return [a, b]; };
+/** Finds the wanted sounds in a recording: when each starts, how loud, and how many of its 12 slices are there. */
+export function find(rec, refs, kinds, from, to) {
+  const { s0, o } = rec.cut(from, to); const peak = o.reduce((m, v) => Math.max(m, Math.abs(v)), 0); if (peak < 0.003) return { peak: +peak.toFixed(4), sounds: [] };
+  let left = Float32Array.from(o); const got = [];
+  for (let round = 0; round < (kinds.length > 1 ? 6 : 1); round++) for (const [n, k] of kinds.entries()) { const r = refs[k]; if (got[n]) for (let i = 0; i < r.length; i++) if (got[n].lag + i < left.length) left[got[n].lag + i] += got[n].g * r[i]; const lag = best(left, r), g = ncc(left, r, lag).xr / dot(r, r); got[n] = { k, lag, g }; for (let i = 0; i < r.length; i++) if (lag + i < left.length) left[lag + i] -= g * r[i]; }
+  const sounds = got.map(({ k, lag, g }) => { const r = refs[k], [a, b] = edges(r), n = 12, len = (b - a) / n; let ok = 0; const sl = []; for (let j = 0; j < n; j++) { let xr = 0, xx = 0, rr = 0; for (let i = Math.floor(a + j * len); i < a + (j + 1) * len; i++) { const v = (left[lag + i] ?? 0) + g * r[i]; xr += v * r[i]; xx += v * v; rr += r[i] * r[i]; } const c = xr / Math.sqrt(xx * rr + 1e-12), q = xr / (rr * g + 1e-12); sl.push(+c.toFixed(2)); if (c > 0.8 && q > 0.6 && q < 1.6) ok++; } return { kind: k, at: Math.round(rec.wall(s0 + lag + a)), ms: Math.round(((b - a) / R) * 1000), gain: +g.toFixed(2), slices: `${ok}/12`, sl: sl.join(" ") }; });
+  const e = (z) => z.reduce((m, v) => m + v * v, 0); return { peak: +peak.toFixed(3), unexplained: +(e(left) / e(o)).toFixed(3), sounds };
+}
+/** The app's own two files, decoded by the same browser engine, without opening an output. */
+export const decodeIn = (b64) => `new OfflineAudioContext(1,1,48000).decodeAudioData(Uint8Array.from(atob("${b64}"),c=>c.charCodeAt(0)).buffer).then(b=>{const n=b.numberOfChannels,o=new Int16Array(b.length);for(let i=0;i<o.length;i++){let v=0;for(let c=0;c<n;c++)v+=b.getChannelData(c)[i]/n;o[i]=Math.max(-32768,Math.min(32767,v*32767))}const u=new Uint8Array(o.buffer);let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)})`;
+export const mp3 = (k) => P.join(D.repo, `apps/web/src/assets/notification-${k}.mp3`);
+export const refs = async (run) => { const o = {}; for (const k of ["completion", "input"]) { const b = Buffer.from(await run(decodeIn(FS.readFileSync(mp3(k)).toString("base64"))), "base64"), f = new Float32Array(b.length >> 1); for (let i = 0; i < f.length; i++) f[i] = b.readInt16LE(i * 2) / 32768; o[k] = f; } return o; };
+/** Chromium's audio service processes, with memory in MB. */
+export const audioProcs = (root) => { if (win) { const j = ps("Get-CimInstance Win32_Process | ? { $_.CommandLine -match 'utility-sub-type=audio.mojom.AudioService' } | % { [math]::Round($_.WorkingSetSize/1MB) }"); return j.split(/\s+/).filter((x) => /^\d+$/.test(x)).map(Number); }
+  if (mac) return sh("ps", ["-axww", "-o", "rss=,command="]).split("\n").filter((l) => l.includes("utility-sub-type=audio.mojom.AudioService")).map((l) => Math.round(parseInt(l) / 1024));
+  const r = []; for (const d of FS.readdirSync("/proc")) if (/^\d+$/.test(d)) try { if (FS.readFileSync(`/proc/${d}/cmdline`, "utf8").includes("utility-sub-type=audio.mojom.AudioService") && FS.readFileSync(`/proc/${d}/environ`, "utf8").includes(root)) r.push(Math.round(+/^Pss:\s+(\d+)/m.exec(FS.readFileSync(`/proc/${d}/smaps_rollup`, "utf8"))[1] / 1024)); } catch {} return r; };
