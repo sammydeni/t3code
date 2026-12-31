@@ -50,6 +50,17 @@ class WorkspaceTest {
                             jsonOf("cwd" to root, "relativePath" to "sample.txt"),
                         ) as JSONObject
                     assertEquals("Cadenza", file.getString("contents").trim())
+                    val project = projects.first { it.title == "Atlas" }
+                    val tools = ProjectTools(client, server.id)
+                    tools.archivedThreads(project.id)
+                    tools.pullRequests(project.id)
+                    tools.issues(project.id)
+                    tools.workflows()
+                    val tasks =
+                        rpc.stream("scheduledTasks.subscribe", JSONObject()).first {
+                            it.isNotEmpty()
+                        }
+                    assertTrue(tasks.first().has("tasks"))
                     val changes =
                         rpc.call(
                             "review.getDiffPreview",

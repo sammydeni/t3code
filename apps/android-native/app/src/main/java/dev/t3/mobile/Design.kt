@@ -28,9 +28,12 @@ val lime = Color(0xffD3FA83)
 val pill = RoundedCornerShape(50)
 
 @Composable
-fun CadenzaTheme(content: @Composable () -> Unit) {
+fun CadenzaTheme(dark: Boolean, dynamic: Boolean, content: @Composable () -> Unit) {
     val scheme =
-        if (isSystemInDarkTheme())
+        if (dynamic && android.os.Build.VERSION.SDK_INT >= 31) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else if (dark)
             darkColorScheme(
                 primary = Color(0xffc7baff),
                 onPrimary = Color(0xff27047b),

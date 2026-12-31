@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { CadenzaTheme { App(T3.client(applicationContext)) } }
+        setContent { PersonalizedApp(T3.client(applicationContext)) }
     }
 }
 
@@ -67,6 +67,40 @@ fun App(client: T3Client, session: Session = viewModel()) {
     var pairError by remember { mutableStateOf<String?>(null) }
     var thread by rememberSaveable(active) { mutableStateOf<String?>(null) }
     var project by rememberSaveable(active) { mutableStateOf<String?>(null) }
+    val alerts = LocalPrefs.current.alerts
+    val observedThread by rememberUpdatedState(thread)
+    LaunchedEffect(active, alerts) {
+        if (!alerts || active == null) return@LaunchedEffect
+        var before: Map<String, T3Thread> = emptyMap()
+        client.shell.collect { snapshot ->
+            val rows = snapshot?.threads.orEmpty()
+            val change = rows.firstOrNull { row ->
+                val old = before[row.id]
+                old != null &&
+                    row.id != observedThread &&
+                    (row.needsAttention && old.pendingRequestId != row.pendingRequestId ||
+                        old.working && !row.working)
+            }
+            before = rows.associateBy { it.id }
+            if (change != null)
+                launch {
+                    session.snackbar.currentSnackbarData?.dismiss()
+                    val message =
+                        if (change.needsAttention) tr("Richiesta di conferma", "Needs attention")
+                        else tr("Turno terminato", "Turn finished")
+                    if (
+                        session.snackbar.showSnackbar(
+                            message + " · " + change.title,
+                            tr("Apri", "Open"),
+                            duration = SnackbarDuration.Short,
+                        ) == SnackbarResult.ActionPerformed
+                    ) {
+                        project = null
+                        thread = change.id
+                    }
+                }
+        }
+    }
     val server = servers.find { it.id == active }
     fun back() {
         when {
@@ -100,6 +134,12 @@ fun App(client: T3Client, session: Session = viewModel()) {
                     )
                 servers.isEmpty() || adding ->
                     Pairing(
+                        servers,
+                        {
+                            client.connect(it)
+                            discovery.reset()
+                            adding = false
+                        },
                         pairing,
                         pairError,
                         { url, code, expectedId ->

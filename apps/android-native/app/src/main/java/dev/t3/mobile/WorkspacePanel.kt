@@ -12,10 +12,15 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.t3.mobile.net.*
 import kotlinx.coroutines.*
+import okio.ByteString.Companion.encodeUtf8
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class Panel {
@@ -35,6 +40,11 @@ internal fun WorkspacePanel(
     var path by remember { mutableStateOf("") }
     var file by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    var writable by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var newText by remember { mutableStateOf("") }
+    var discard by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf("") }
     var entries by remember { mutableStateOf(emptyList<Pair<String, Boolean>>()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -58,6 +68,11 @@ internal fun WorkspacePanel(
         }
     }
     fun back() {
+        if (saving) return
+        if (editing) {
+            if (newText != output) discard = true else editing = false
+            return
+        }
         if (path.isBlank()) close()
         else {
             path = path.substringBeforeLast('/', "")
@@ -66,6 +81,7 @@ internal fun WorkspacePanel(
     }
     BackHandler { back() }
     LaunchedEffect(path, reload) {
+        writable = false
         loading = true
         output = ""
         error = null
@@ -78,6 +94,10 @@ internal fun WorkspacePanel(
                         val result =
                             rpc().call("projects.readFile", payload.put("relativePath", path))
                                 as JSONObject
+                        writable =
+                            !result.optBoolean("truncated") &&
+                                !result.optBoolean("readOnly") &&
+                                result.getInt("byteLength") <= 524288
                         output =
                             result.getString("contents") +
                                 if (result.optBoolean("truncated")) "\n[…]" else ""
@@ -147,6 +167,25 @@ internal fun WorkspacePanel(
             running = false
         }
     }
+    if (discard)
+        AlertDialog(
+            { discard = false },
+            title = { Text(tr("Scartare le modifiche?", "Discard changes?")) },
+            confirmButton = {
+                TextButton({
+                    editing = false
+                    discard = false
+                    error = null
+                }) {
+                    Text(tr("Scarta", "Discard"))
+                }
+            },
+            dismissButton = {
+                TextButton({ discard = false }) {
+                    Text(tr("Continua a modificare", "Keep editing"))
+                }
+            },
+        )
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(Icons.AutoMirrored.Rounded.ArrowBack, tr("Indietro", "Back"), ::back)
@@ -162,11 +201,71 @@ internal fun WorkspacePanel(
                 style = type.titleMedium,
                 maxLines = 2,
             )
-            Glyph(Icons.Rounded.Refresh, tr("Aggiorna", "Refresh")) { reload++ }
+            if (editing) {
+                Button(
+                    {
+                        saving = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val current =
+                                    rpc()
+                                        .call(
+                                            "projects.readFile",
+                                            jsonOf("cwd" to cwd, "relativePath" to path),
+                                        ) as JSONObject
+                                check(
+                                    !current.optBoolean("truncated") &&
+                                        !current.optBoolean("readOnly") &&
+                                        current.getString("contents") == output
+                                ) {
+                                    tr(
+                                        "File cambiato sul computer. Copia le modifiche e ricarica.",
+                                        "The file changed on the host. Copy your edits and reload.",
+                                    )
+                                }
+                                rpc()
+                                    .call(
+                                        "projects.writeFile",
+                                        fileWrite(cwd, path, output, newText),
+                                    )
+                                output = newText
+                                editing = false
+                                reload++
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e.message ?: tr("Salvataggio non riuscito", "Save failed")
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                    enabled = !saving && newText != output,
+                ) {
+                    Text(tr("Salva", "Save"))
+                }
+            } else {
+                if (writable && file)
+                    Glyph(Icons.Rounded.Edit, tr("Modifica", "Edit")) {
+                        newText = output
+                        editing = true
+                    }
+                Glyph(Icons.Rounded.Refresh, tr("Aggiorna", "Refresh")) { reload++ }
+            }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = colors.error) }
-        if (panel == Panel.FILES && !file)
+        if (editing) {
+            TextField(
+                newText,
+                { newText = it },
+                Modifier.fillMaxWidth().weight(1f),
+                readOnly = saving,
+                textStyle = type.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                colors = fieldColors(),
+            )
+        } else if (panel == Panel.FILES && !file)
             LazyColumn(Modifier.weight(1f)) {
                 items(entries) { (name, folder) ->
                     ListItem(
@@ -191,6 +290,25 @@ internal fun WorkspacePanel(
                 LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
             val text =
                 remember(output) { if (panel == Panel.TERMINAL) cleanTerminal(output) else output }
+            val palette = colors
+            val styled =
+                remember(text, palette, panel) {
+                    buildAnnotatedString {
+                        if (panel != Panel.DIFF) append(text)
+                        else
+                            text.lineSequence().forEach { line ->
+                                val color =
+                                    when {
+                                        line.startsWith("+") -> palette.onSecondaryContainer
+                                        line.startsWith("-") -> palette.error
+                                        line.startsWith("@@") || line.startsWith("diff ") ->
+                                            palette.primary
+                                        else -> palette.onSurface
+                                    }
+                                withStyle(SpanStyle(color = color)) { appendLine(line) }
+                            }
+                    }
+                }
             SelectionContainer(
                 Modifier.weight(1f)
                     .fillMaxWidth()
@@ -198,7 +316,7 @@ internal fun WorkspacePanel(
                     .horizontalScroll(rememberScrollState())
             ) {
                 Text(
-                    text,
+                    styled,
                     fontFamily = FontFamily.Monospace,
                     style = type.bodySmall,
                     softWrap = false,
@@ -227,3 +345,12 @@ private val escape = Regex("""\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]
 
 internal fun cleanTerminal(value: String) =
     escape.replace(value, "").replace("\r\n", "\n").replace("\r", "")
+
+internal fun fileWrite(cwd: String, path: String, original: String, updated: String) =
+    jsonOf(
+        "cwd" to cwd,
+        "relativePath" to path,
+        "contents" to updated,
+        "ifRevisions" to
+            JSONArray().put("${original.length}:${original.encodeUtf8().sha256().hex()}"),
+    )

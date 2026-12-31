@@ -61,7 +61,12 @@ fun TimelineRow(row: TimelineItem, open: (String) -> Unit, load: suspend (String
                 }
             }
         is TimelineItem.AssistantMessage ->
-            if (row.streaming) Text(row.text) else Markdown(row.text)
+            if (row.streaming) Text(row.text)
+            else
+                Column {
+                    Markdown(row.text)
+                    if (row.text.isNotBlank()) MessageActions(row.text)
+                }
         is TimelineItem.Plan ->
             Column {
                 Text(tr("Piano", "Plan"), style = type.titleLarge, color = colors.primary)

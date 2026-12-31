@@ -60,11 +60,15 @@ fun Chat(
             }
     var options by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf(false) }
+    var term by remember { mutableStateOf("") }
+    var archive by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(RuntimeMode.SUPERVISED) }
     var plan by remember { mutableStateOf(InteractionMode.DEFAULT) }
     var delivery by remember { mutableStateOf(Delivery.AUTO) }
     var branch by remember { mutableStateOf("") }
+    var fromOrigin by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val currentScreen = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { currentScreen.set(false) } }
@@ -141,10 +145,27 @@ fun Chat(
                         overflow = TextOverflow.Ellipsis,
                     )
             }
+            Glyph(Icons.Rounded.Tune, tr("Sessione", "Session")) { options = true }
             if (row != null)
                 Box {
                     Glyph(Icons.Rounded.MoreVert, tr("Azioni", "Actions")) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(
+                            { Text(tr("Cerca nella chat", "Search conversation")) },
+                            {
+                                menu = false
+                                find = true
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        )
+                        DropdownMenuItem(
+                            { Text(tr("Archivia", "Archive")) },
+                            {
+                                menu = false
+                                archive = true
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Archive, null) },
+                        )
                         if (cwd != null) {
                             DropdownMenuItem(
                                 { Text(tr("File del progetto", "Project files")) },
@@ -202,6 +223,22 @@ fun Chat(
                     }
                 }
         }
+        if (find)
+            TextField(
+                term,
+                { term = it },
+                Modifier.fillMaxWidth().padding(8.dp),
+                shape = pill,
+                colors = fieldColors(),
+                placeholder = { Text(tr("Cerca nei messaggi caricati", "Search loaded messages")) },
+                singleLine = true,
+                trailingIcon = {
+                    Glyph(Icons.Rounded.Close, tr("Chiudi", "Close")) {
+                        find = false
+                        term = ""
+                    }
+                },
+            )
         if (detail?.working == true || sending) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (id == null) {
             Column(
@@ -253,7 +290,27 @@ fun Chat(
                         },
                     )
                 }
-                items(detail.timeline.asReversed(), key = { it.id }) {
+                val matches =
+                    if (term.isBlank()) detail.timeline.asReversed()
+                    else
+                        detail.timeline.asReversed().filter { it.searchText().contains(term, true) }
+                if (matches.isEmpty())
+                    item("empty-state") {
+                        Text(
+                            if (term.isBlank())
+                                tr("Scrivi il primo messaggio", "Write the first message")
+                            else
+                                tr(
+                                    "Nessun risultato nei messaggi caricati",
+                                    "No matches in loaded messages",
+                                ),
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                items(
+                    matches,
+                    key = { it.id },
+                ) {
                     TimelineRow(it, open) { item -> client.loadToolOutput(id, item) }
                 }
                 if (detail.hasMoreHistory)
@@ -304,7 +361,11 @@ fun Chat(
                         contentPadding = PaddingValues(0.dp),
                     ) {
                         Text(
-                            model?.model ?: tr("Modello", "Model"),
+                            providers
+                                .find { it.instanceId == model?.instanceId }
+                                ?.models
+                                ?.find { it.slug == model?.model }
+                                ?.name ?: model?.model ?: tr("Modello", "Model"),
                             Modifier.weight(1f, fill = false),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -328,7 +389,11 @@ fun Chat(
                                             if (id == null) {
                                                 val workspace =
                                                     if (branch.isBlank()) Workspace.ProjectRoot
-                                                    else Workspace.NewWorktree(branch.trim())
+                                                    else
+                                                        Workspace.NewWorktree(
+                                                            branch.trim(),
+                                                            fromOrigin,
+                                                        )
                                                 client.startThread(
                                                     NewThread(
                                                         requireNotNull(project).id,
@@ -370,6 +435,24 @@ fun Chat(
             }
         }
     }
+    if (archive && row != null)
+        AlertDialog(
+            { archive = false },
+            title = { Text(tr("Archiviare la chat?", "Archive conversation?")) },
+            text = { Text(row.title) },
+            confirmButton = {
+                Button({
+                    archive = false
+                    session.runAction {
+                        client.setArchived(row.id, true)
+                        if (currentScreen.get()) back()
+                    }
+                }) {
+                    Text(tr("Archivia", "Archive"))
+                }
+            },
+            dismissButton = { TextButton({ archive = false }) { Text(tr("Annulla", "Cancel")) } },
+        )
     if (rename && row != null) {
         var title by remember { mutableStateOf(row.title) }
         AlertDialog(
@@ -388,114 +471,46 @@ fun Chat(
             },
         )
     }
-    if (options)
-        ModalBottomSheet({ options = false }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-                Heading(tr("Sessione", "Session"))
-                val provider = providers.find { it.instanceId == model?.instanceId }
-                if (provider?.supportsPlanMode == true) {
-                    FilterChip(
-                        (detail?.interactionMode ?: plan) == InteractionMode.PLAN,
-                        {
-                            val next =
-                                if ((detail?.interactionMode ?: plan) == InteractionMode.PLAN)
-                                    InteractionMode.DEFAULT
-                                else InteractionMode.PLAN
-                            if (id == null) plan = next
-                            else session.runAction { client.setInteractionMode(id, next) }
-                        },
-                        { Text(tr("Pianifica", "Plan mode")) },
-                    )
-                }
-                Text(tr("Permessi", "Permissions"), style = type.titleMedium)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    provider
-                        ?.runtimeModes
-                        .orEmpty()
-                        .ifEmpty { RuntimeMode.entries }
-                        .forEach { m ->
-                            FilterChip(
-                                (detail?.runtimeMode ?: mode) == m,
-                                {
-                                    if (id == null) mode = m
-                                    else session.runAction { client.setRuntimeMode(id, m) }
-                                },
-                                { Text(m.wire) },
-                            )
-                        }
-                }
-                if (id == null)
-                    OutlinedTextField(
-                        branch,
-                        { branch = it },
-                        label = { Text(tr("Nuovo worktree dal ramo", "New worktree from branch")) },
-                        singleLine = true,
-                    )
-                if (detail?.working == true)
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        Delivery.entries.forEach { d ->
-                            FilterChip(delivery == d, { delivery = d }, { Text(d.name) })
-                        }
-                    }
-                val currentModel = provider?.models?.find { it.slug == model?.model }
-                if (model != null && currentModel != null)
-                    currentModel.options.forEach { option ->
-                        Text(option.label, Modifier.padding(top = 10.dp), style = type.titleMedium)
-                        when (option) {
-                            is ModelOption.Select ->
-                                Row(
-                                    Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    option.choices.forEach { c ->
-                                        FilterChip(
-                                            (model.options[option.id] ?: option.current) == c.id,
-                                            {
-                                                selected =
-                                                    model.copy(
-                                                        options =
-                                                            model.options + (option.id to c.id)
-                                                    )
-                                            },
-                                            { Text(c.label) },
-                                        )
-                                    }
-                                }
-                            is ModelOption.Toggle ->
-                                Switch(
-                                    (model.options[option.id] as? Boolean) ?: option.current,
-                                    {
-                                        selected =
-                                            model.copy(options = model.options + (option.id to it))
-                                    },
-                                )
-                        }
-                    }
-                providers.forEach { p ->
-                    Text(p.name, Modifier.padding(top = 16.dp), style = type.titleMedium)
-                    p.message?.let { Text(it, style = type.bodySmall) }
-                    p.models.forEach { m ->
-                        val choice = ModelChoice(p.instanceId, m.slug)
-                        Row(
-                            Modifier.fillMaxWidth().clickable(enabled = p.usable) {
-                                selected = choice
-                                options = false
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                model?.instanceId == p.instanceId && model.model == m.slug,
-                                null,
-                                enabled = p.usable,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                            Text(m.name)
-                        }
-                    }
-                }
+    if (options) {
+        val initial =
+            SessionSettings(
+                model,
+                detail?.runtimeMode ?: row?.runtimeMode ?: mode,
+                detail?.interactionMode ?: row?.interactionMode ?: plan,
+                delivery,
+                branch,
+                fromOrigin,
+            )
+        SessionSheet(
+            initial,
+            providers,
+            id == null,
+            detail?.working == true,
+            { options = false },
+        ) { result ->
+            if (id != null) {
+                if (result.model != initial.model && result.model != null)
+                    client.setModel(id, result.model)
+                if (result.mode != initial.mode) client.setRuntimeMode(id, result.mode)
+                if (result.plan != initial.plan) client.setInteractionMode(id, result.plan)
             }
+            selected = if (id == null) result.model else null
+            mode = result.mode
+            plan = result.plan
+            delivery = result.delivery
+            branch = result.branch
+            fromOrigin = result.fromOrigin
         }
+    }
 }
+
+private fun TimelineItem.searchText() =
+    when (this) {
+        is TimelineItem.UserMessage -> text
+        is TimelineItem.AssistantMessage -> text
+        is TimelineItem.Reasoning -> text
+        is TimelineItem.Plan -> markdown
+        is TimelineItem.Todo -> steps.joinToString { it.text }
+        is TimelineItem.Tool -> listOfNotNull(title, input, output, diff).joinToString()
+        is TimelineItem.Notice -> text
+    }

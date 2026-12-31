@@ -18,10 +18,10 @@ Android 9 o successivo, ARM64 o x86-64. Il pacchetto è `io.github.sammydeni.cad
 
 1. Scegli **Continua con Google → Verifica nel browser**. T3 può indicare il client pubblico CLI. Conferma soltanto il codice mostrato sul telefono.
 2. Accedi con lo stesso account del computer e torna a Cadenza. La verifica serve a trovare gli indirizzi HTTPS gestiti da T3 Connect. Il token OAuth rimane in memoria per la ricerca.
-3. Scegli il computer, apri **T3 nel browser** e genera un link monouso nelle impostazioni di condivisione del computer. Incolla il codice o il link in Cadenza. Devi avere il permesso di creare abbinamenti.
+3. Sul computer scelto tocca **Abbina telefono → Crea link su T3**. Genera un link monouso nelle impostazioni di accesso, incollalo in Cadenza e tocca **Collega e apri le chat**. Le volte successive basta **Apri chat**. Devi avere il permesso di creare abbinamenti.
 4. Cadenza verifica l’identità del computer prima di usare il codice. Il dispositivo rimane abbinato anche se esci da Google. Per scollegarlo rimuovilo dall’elenco dei computer e revoca la sessione sul server.
 
-Il fork usa il flusso OAuth per dispositivi e l’abbinamento del server. Il redirect Google nativo del client ufficiale è riservato ai pacchetti Android autorizzati da T3. Per usare direttamente la sessione web è disponibile **Apri T3 nel browser**.
+Il fork usa il flusso OAuth per dispositivi e l’abbinamento del server. Il redirect Google nativo del client ufficiale è riservato ai pacchetti Android autorizzati da T3. Per usare direttamente la sessione web è disponibile **Apri le chat web**.
 
 ## Connessione
 
@@ -29,7 +29,17 @@ Sul computer genera un codice in T3 Code, nelle impostazioni di condivisione e a
 
 L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di orchestrazione 2. Sono disponibili più computer, ricerca e filtri, progetti, chat in streaming, modelli e opzioni, worktree, allegati, coda, approvazioni e domande. Il menu della conversazione apre i file, le modifiche Git e un terminale a righe. Le bozze restano in memoria finché è attiva la sessione dell'app.
 
+## Funzioni della versione 0.3.0
+
+- In Sessione puoi cercare un modello e modificare permessi, piano e opzioni disponibili. Conferma con Applica.
+- Puoi filtrare le conversazioni non lette, cercare nei messaggi caricati, copiare, condividere e ascoltare le risposte.
+- Gli strumenti del progetto permettono di ripristinare conversazioni archiviate, consultare workflow, issue e pull request e gestire attività pianificate. Per intervenire su issue e pull request apri il collegamento al servizio.
+- L’editor salva file di testo piccoli e completi su server abilitati alla scrittura. Se il contenuto remoto cambia, riapri il file prima di salvare.
+- Le impostazioni includono tema, colori dinamici, dimensione del testo e avvisi in primo piano. Non sono disponibili notifiche push. Il terminale a righe non emula un terminale VT completo.
+
 ## Dettatura locale
+
+TinyASR è il motore predefinito. Il riconoscimento vocale Android opzionale può trasmettere audio al servizio configurato sul telefono. Le indicazioni offline seguenti valgono per TinyASR.
 
 Puoi aprire la bozza offline anche senza abbinamento. Seleziona IT o EN, tocca il microfono, parla e premi il quadrato per trascrivere. La X annulla. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
 

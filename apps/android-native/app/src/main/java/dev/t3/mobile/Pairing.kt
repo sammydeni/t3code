@@ -19,14 +19,21 @@ import dev.t3.mobile.net.PairingTarget
 
 @Composable
 fun Pairing(
+    saved: List<dev.t3.mobile.net.T3Server>,
+    resume: (String) -> Unit,
     busy: Boolean,
     error: String?,
     pair: (String, String, String?) -> Unit,
     notes: () -> Unit,
 ) {
+    var settings by remember { mutableStateOf(false) }
+    if (settings) {
+        Settings { settings = false }
+        return
+    }
     var cloud by rememberSaveable { mutableStateOf(false) }
     if (cloud) {
-        ConnectScreen(busy, error, pair) { cloud = false }
+        ConnectScreen(saved, resume, busy, error, pair) { cloud = false }
         return
     }
     var manual by rememberSaveable { mutableStateOf(false) }
@@ -79,6 +86,8 @@ fun Pairing(
             Mark(40.dp)
             Spacer(Modifier.width(12.dp))
             Text("Cadenza", style = type.titleLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Glyph(Icons.Rounded.Settings, tr("Impostazioni", "Settings")) { settings = true }
         }
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(32.dp))
@@ -181,7 +190,10 @@ fun Pairing(
         TextButton(notes) {
             Icon(Icons.Rounded.GraphicEq, null)
             Spacer(Modifier.width(8.dp))
-            Text(tr("Detta una bozza offline", "Dictate a draft offline"))
+            Text(
+                if (LocalPrefs.current.androidVoice) tr("Detta una bozza", "Dictate a draft")
+                else tr("Detta una bozza offline", "Dictate a draft offline")
+            )
         }
         Text(
             tr("Client non ufficiale per T3 Code", "Unofficial client for T3 Code"),

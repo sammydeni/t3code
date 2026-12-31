@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.sammydeni.cadenza"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -31,6 +31,7 @@ android {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")

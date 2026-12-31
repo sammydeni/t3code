@@ -30,7 +30,16 @@ fun Home(
     create: (String) -> Unit,
     open: (String) -> Unit,
 ) {
+    var hub by remember(active?.id) { mutableStateOf<T3Project?>(null) }
+    if (active != null && hub != null) {
+        ProjectHub(client as T3ClientImpl, active.id, requireNotNull(hub), session) { hub = null }
+        return
+    }
     var sheet by remember { mutableStateOf("") }
+    if (sheet == "settings") {
+        Settings { sheet = "" }
+        return
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
@@ -45,7 +54,8 @@ fun Home(
                         1 -> it.working
                         2 -> it.needsAttention
                         3 -> it.settled
-                        else -> !it.settled
+                        4 -> it.unread
+                        else -> true
                     }
             }
             .groupBy { it.projectId }
@@ -56,7 +66,9 @@ fun Home(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Mark(38.dp)
+                    Glyph(Icons.Rounded.Settings, tr("Impostazioni", "Settings")) {
+                        sheet = "settings"
+                    }
                     TextButton({ sheet = "servers" }, Modifier.weight(1f)) {
                         Text(
                             active?.label ?: "Cadenza",
@@ -65,7 +77,7 @@ fun Home(
                         )
                         Icon(Icons.Rounded.ExpandMore, null)
                     }
-                    Glyph(Icons.Rounded.GraphicEq, tr("Bozza offline", "Offline draft"), notes)
+                    Glyph(Icons.Rounded.GraphicEq, tr("Bozza vocale", "Voice draft"), notes)
                     Glyph(Icons.Rounded.Search, tr("Cerca", "Search")) {
                         search = !search
                         query = ""
@@ -84,25 +96,31 @@ fun Home(
                         shape = pill,
                         colors = fieldColors(),
                     )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                val filters =
                     listOf(
-                            tr("Tutti", "All"),
-                            tr("In corso", "Working"),
-                            tr("Da rivedere", "Review"),
-                            tr("Conclusi", "Settled"),
-                        )
-                        .forEachIndexed { index, name ->
-                            FilterChip(
-                                filter == index,
-                                { filter = index },
-                                { Text(name) },
-                                shape = pill,
-                            )
+                        tr("Tutti", "All"),
+                        tr("In corso", "Working"),
+                        tr("Da rivedere", "Review"),
+                        tr("Conclusi", "Settled"),
+                        tr("Non lette", "Unread"),
+                    )
+                Choices(filters.indices.toList(), filter, { filters[it] }) { filter = it }
+                if (
+                    shell != null &&
+                        (filter != 0 || query.isNotBlank()) &&
+                        projects.none { p ->
+                            rows[p.id].orEmpty().any {
+                                p.title.contains(query, true) ||
+                                    it.title.contains(query, true) ||
+                                    it.preview?.contains(query, true) == true
+                            }
                         }
-                }
+                )
+                    Text(
+                        tr("Nessuna chat corrispondente", "No matching conversations"),
+                        Modifier.padding(vertical = 18.dp),
+                        color = colors.onSurfaceVariant,
+                    )
                 if (shell == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             projects.forEach { project ->
@@ -127,6 +145,12 @@ fun Home(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Glyph(
+                            Icons.Rounded.DashboardCustomize,
+                            tr("Strumenti progetto", "Project tools"),
+                        ) {
+                            hub = project
+                        }
                         Glyph(Icons.Rounded.Add, tr("Nuova chat", "New chat")) {
                             create(project.id)
                         }
