@@ -1,0 +1,27 @@
+// @ts-nocheck -- throwaway e2e proof, #69917: when the audio process starts, and whether every chime is heard in full
+import * as FS from "node:fs"; import * as P from "node:path"; import { it } from "vite-plus/test";
+import { sleep } from "./e2eSrv.ts"; import * as D from "./e2eDesk.ts"; import * as A from "./e2eApp.ts"; import * as I from "./e2eInst.ts"; import * as S from "./e2eAud.ts"; const { out } = A, PART = process.env.E2E_PART || D.LABEL.split("-")[1] || "seq";
+it("chimes", async () => {
+  D.os(); const base = D.tmp("chime"), root = P.join(base, "app"), ctl = P.join(base, "ctl"); let a, recs = [], n = 0; const todo = [];
+  await A.guard("run", async () => {
+    const names = await S.outputs(base); if (names.length < 2) out("ONLY ONE OUTPUT"); out(`default ${S.setDefault(0)}`);
+    recs = names.slice(0, 2).map((_, i) => S.record(i)); await sleep(4000); { const t = Date.now(); S.beep(S.mp3("completion")); await sleep(1200); out(`rig check, a system sound on the default output: heard ${recs.map((r) => `${r.name} ${r.peak(t, Date.now()).toFixed(3)} (${r.total()} samples) ${r.err()}`).join(" | ")}`); }
+    if (!process.env.E2E_BUILT) { D.build(D.LABEL); } if (A.MODE === "packaged" && !process.env.E2E_EXE) process.env.E2E_EXE = await I.install(base);
+    const settings = { automaticGitFetchInterval: 0, providerInstances: D.acp("", ctl) }, proj = D.gitRepo(P.join(base, "acme"));
+    const open = async () => { a = await A.start(root, settings); a.page.setDefaultTimeout(15_000); await a.page.evaluate(() => { window.__s = []; const f = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...x) { window.__s.push({ t: Date.now(), ms: Math.round(this.buffer.duration * 1000), state: this.context.state }); return f.apply(this, x); }; }); return a; };
+    const procs = (w) => { const p = S.audioProcs(root); out(`RESULT ${w}: ${p.length} audio processes${p.length ? ` (${p.join(", ")} MB)` : ""}`); return p.length; };
+    const begin = async (kind) => { const k = `${kind === "completion" ? "WAIT" : "FAIL"}-k${++n}`; await D.thread(a.home, proj, k, `Task ${n}`); return { kind, id: `${ctl}.k${n}` }; };
+    const release = async (what, turns, gap = 0) => { await sleep(2500); const from = Date.now(); for (const [i, t] of turns.entries()) { if (i && gap) await sleep(gap); FS.writeFileSync(`${t.id}.go`, "1"); } await sleep(3500); const calls = await a.page.evaluate(() => window.__s.splice(0)); todo.push({ what, kinds: turns.map((t) => t.kind), done: turns.map((t) => +FS.readFileSync(`${t.id}.done`, "utf8")), from: from - 150, to: Date.now(), calls }); };
+    const chime = async (what, kinds, gap) => { const t = []; for (const k of kinds) t.push(await begin(k)); await release(what, t, gap); };
+
+    await open(); D.addProject(a.home, proj); await D.client(a.page, { notificationMode: "sound", notificationsOnlyWhenNeeded: false }); await sleep(1500); await a.close();
+    if (PART === "seq") { await open(); out(`app up, ${A.MODE}, ${(await a.page.evaluate(() => navigator.userAgent)).match(/Electron\/\S+/)}, setting ${await a.page.evaluate(async () => (await window.desktopBridge.getClientSettings()).notificationMode)}`); await sleep(12_000); procs("after launch");
+    { const t = await begin("completion"); await sleep(1500); procs("while the first turn works"); await release("first chime", [t]); } procs("after the first chime"); await D.png(`${D.LABEL}-${process.platform}-app`, await a.page.screenshot());
+    await chime("second chime", ["completion"]); await chime("a finish and a failure at once", ["completion", "input"]); await chime("a finish, a failure 150 ms later", ["completion", "input"], 150); await chime("a failure alone", ["input"]); procs("at the end"); }
+    if (PART === "dev") { await open(); await sleep(6000); procs("fresh launch before the output changes"); out(`default ${S.setDefault(1)}`); await sleep(2500); await chime("first chime after the output changed", ["completion"]); await chime("next chime on the changed output", ["completion"]); out(`default ${S.setDefault(0)}`); await sleep(2500); await chime("chime after the output changed back", ["completion"]); await a.close();
+    await open(); await sleep(6000); procs("fresh launch"); await chime("very first alerts: a finish and a failure at once", ["completion", "input"]); }
+    if (PART === "late") for (let i = 1; i <= 3; i++) { await open(); await sleep(5000); await chime(`first chime, launch ${i}`, ["completion"]); await chime(`second chime, launch ${i}`, ["completion"]); if (i < 3) await a.close(); }
+  });
+  await A.guard("listen", async () => { const refs = await S.refs((c) => a.page.evaluate(c)); out(`files: completion ${refs.completion.length} input ${refs.input.length} samples`); for (const x of todo) { const heard = recs.map((r) => { const f = S.find(r, refs, x.kinds, x.from, x.to); return `${r.name}: ${f.sounds.length ? f.sounds.map((s) => { const i = x.kinds.indexOf(s.kind); return `${s.kind} ${s.at - x.done[i]} ms after the turn ended, slices ${s.slices}, length ${s.ms} ms, gain ${s.gain} [${s.sl}]`; }).join(" + ") + `, unexplained ${f.unexplained}` : `silent (peak ${f.peak})`}`; }); out(`RESULT ${x.what}: ${heard.join(" || ")} || page started ${x.calls.map((c) => `${c.ms} ms sound at ${c.t - x.done[0]} ms, ${c.state}`).join(", ") || "NOTHING"}`); } });
+  await a?.close(); recs.forEach((r) => r.stop());
+}, 2_400_000);
