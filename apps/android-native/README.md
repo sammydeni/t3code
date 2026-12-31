@@ -14,6 +14,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Android 9 o successivo, ARM64 o x86-64. Il pacchetto è `io.github.sammydeni.cadenza` e può convivere con l'app ufficiale. La versione debug è per le prove locali. Una distribuzione release richiede una firma propria.
 
+## Accesso con Google fuori casa
+
+1. Scegli **Continua con Google → Verifica nel browser**. T3 può indicare il client pubblico CLI. Conferma soltanto il codice mostrato sul telefono.
+2. Accedi con lo stesso account del computer e torna a Cadenza. La verifica serve a trovare gli indirizzi HTTPS gestiti da T3 Connect. Il token OAuth rimane in memoria per la ricerca.
+3. Scegli il computer, apri **T3 nel browser** e genera un link monouso nelle impostazioni di condivisione del computer. Incolla il codice o il link in Cadenza. Devi avere il permesso di creare abbinamenti.
+4. Cadenza verifica l’identità del computer prima di usare il codice. Il dispositivo rimane abbinato anche se esci da Google. Per scollegarlo rimuovilo dall’elenco dei computer e revoca la sessione sul server.
+
+Il fork usa il flusso OAuth per dispositivi e l’abbinamento del server. Il redirect Google nativo del client ufficiale è riservato ai pacchetti Android autorizzati da T3. Per usare direttamente la sessione web è disponibile **Apri T3 nel browser**.
+
 ## Connessione
 
 Sul computer genera un codice in T3 Code, nelle impostazioni di condivisione e accesso. Scansiona il QR oppure incolla il link completo. Puoi anche inserire l'indirizzo e il codice separatamente. Usa HTTPS o una rete privata affidabile. Se usi HTTP, credenziali e contenuti viaggiano in chiaro. I token salvati sono cifrati tramite Android Keystore.
@@ -42,4 +51,4 @@ Il test di dettatura usa audio sintetico Piper in italiano e inglese incluso sol
 
 ## Limiti
 
-Questa versione copre il flusso principale di lavoro remoto. Mancano ancora funzionalità dei client originali come T3 Connect con gestione account, notifiche push, browser integrato, gestione completa di issue e pull request, automazioni e provider vocali cloud. Il terminale testuale non emula un terminale VT completo. Il visualizzatore file è in sola lettura.
+Questa versione copre il flusso principale di lavoro remoto. Mancano ancora funzionalità dei client originali come accesso T3 Connect senza codice di abbinamento, notifiche push, browser integrato, gestione completa di issue e pull request, automazioni e provider vocali cloud. Il terminale testuale non emula un terminale VT completo. Il visualizzatore file è in sola lettura.

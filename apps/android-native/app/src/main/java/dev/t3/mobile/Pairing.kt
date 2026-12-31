@@ -18,7 +18,17 @@ import com.journeyapps.barcodescanner.*
 import dev.t3.mobile.net.PairingTarget
 
 @Composable
-fun Pairing(busy: Boolean, error: String?, pair: (String, String) -> Unit, notes: () -> Unit) {
+fun Pairing(
+    busy: Boolean,
+    error: String?,
+    pair: (String, String, String?) -> Unit,
+    notes: () -> Unit,
+) {
+    var cloud by rememberSaveable { mutableStateOf(false) }
+    if (cloud) {
+        ConnectScreen(busy, error, pair) { cloud = false }
+        return
+    }
     var manual by rememberSaveable { mutableStateOf(false) }
     var url by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
@@ -29,7 +39,8 @@ fun Pairing(busy: Boolean, error: String?, pair: (String, String) -> Unit, notes
             else PairingTarget.fromHost(address, code)
         }
             .getOrNull()
-        if (target != null && !target.baseUrl.isHttps) confirm = target else pair(address, code)
+        if (target != null && !target.baseUrl.isHttps) confirm = target
+        else pair(address, code, null)
     }
     confirm?.let { target ->
         AlertDialog(
@@ -48,7 +59,7 @@ fun Pairing(busy: Boolean, error: String?, pair: (String, String) -> Unit, notes
             confirmButton = {
                 Button({
                     confirm = null
-                    pair(target.baseUrl.toString(), target.credential)
+                    pair(target.baseUrl.toString(), target.credential, null)
                 }) {
                     Text(tr("Collega", "Connect"))
                 }
@@ -77,14 +88,22 @@ fun Pairing(busy: Boolean, error: String?, pair: (String, String) -> Unit, notes
         Spacer(Modifier.height(10.dp))
         Text(
             tr(
-                "Apri T3 Code sul computer e genera un link di abbinamento per questo dispositivo.",
-                "Open T3 Code on your computer and create a pairing link for this device.",
+                "Accedi a T3 Connect con Google oppure usa un link di abbinamento.",
+                "Sign in to T3 Connect with Google or use a pairing link.",
             ),
             style = type.bodyLarge,
             color = colors.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(26.dp))
+        if (!manual) {
+            Button({ cloud = true }, Modifier.fillMaxWidth().height(62.dp), enabled = !busy) {
+                Icon(Icons.Rounded.AccountCircle, null)
+                Spacer(Modifier.width(10.dp))
+                Text(tr("Continua con Google", "Continue with Google"), style = type.titleMedium)
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         if (manual) {
             OutlinedTextField(
                 url,
@@ -120,6 +139,13 @@ fun Pairing(busy: Boolean, error: String?, pair: (String, String) -> Unit, notes
                     )
             },
             Modifier.fillMaxWidth().height(62.dp),
+            colors =
+                if (manual) ButtonDefaults.buttonColors()
+                else
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                    ),
             enabled = !busy && (!manual || url.isNotBlank()),
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = colors.onPrimary)

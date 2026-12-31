@@ -94,6 +94,13 @@ internal class T3ClientImpl(
     override suspend fun pair(host: String, pairingCode: String): T3Server =
         pair { PairingTarget.fromHost(host, pairingCode) }
 
+    override suspend fun pairDiscovered(host: String, environmentId: String, code: String): T3Server = action {
+        val base = PairingTarget.parseHost(host)
+        if (!base.isHttps) throw T3Exception(T3Exception.Kind.INVALID_INPUT, "HTTPS required.")
+        val credential = if (code.contains("://")) PairingTarget.fromPayload(code).credential else code.trim()
+        register(base, environmentId) { http.exchangePairingCode(base, credential, deviceLabel) }
+    }
+
     private suspend fun pair(target: () -> PairingTarget): T3Server = action {
         val (base, code) = target()
         register(base) { http.exchangePairingCode(base, code, deviceLabel) }
@@ -108,9 +115,12 @@ internal class T3ClientImpl(
         register(base) { http.session(base, token) }
     }
 
-    private suspend fun register(base: HttpUrl, authorize: suspend () -> AccessToken): T3Server {
+    private suspend fun register(base: HttpUrl, expectedId: String? = null, authorize: suspend () -> AccessToken): T3Server {
         // Checked before a one-time code is spent on a server this app cannot use.
         val descriptor = http.descriptor(base).also { it.requireCompatible() }
+        if (expectedId != null && descriptor.environmentId != expectedId) {
+            throw T3Exception(T3Exception.Kind.AUTH, "This address no longer belongs to the selected computer.")
+        }
         val access = authorize()
         // The address is part of the id: an environment id is public, so another host claiming it
         // must not replace the saved server.

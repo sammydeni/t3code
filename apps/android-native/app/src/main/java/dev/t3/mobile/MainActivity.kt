@@ -87,6 +87,7 @@ fun App(client: T3Client, session: Session = viewModel()) {
         onDispose { client.closeThread() }
     }
     val scope = rememberCoroutineScope()
+    val discovery: Login = viewModel()
     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
             when {
@@ -101,15 +102,25 @@ fun App(client: T3Client, session: Session = viewModel()) {
                     Pairing(
                         pairing,
                         pairError,
-                        { url, code ->
+                        { url, code, expectedId ->
                             pairing = true
                             pairError = null
                             scope.launch {
                                 try {
-                                    if (code.isBlank()) client.pair(url) else client.pair(url, code)
+                                    when {
+                                        expectedId != null ->
+                                            client.pairDiscovered(url, expectedId, code)
+                                        code.isBlank() -> client.pair(url)
+                                        else -> client.pair(url, code)
+                                    }
+                                    discovery.reset()
                                     adding = false
-                                } catch (e: T3Exception) {
-                                    pairError = e.message
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    pairError =
+                                        e.message
+                                            ?: tr("Abbinamento non riuscito", "Pairing failed")
                                 } finally {
                                     pairing = false
                                 }

@@ -28,6 +28,7 @@ interface T3Client {
     suspend fun pair(payload: String): T3Server
     /** Pairs with a server address and the one-time code it shows, then connects. */
     suspend fun pair(host: String, pairingCode: String): T3Server
+    suspend fun pairDiscovered(host: String, environmentId: String, code: String): T3Server
     /** Uses an access token that was already issued, without a pairing exchange. */
     suspend fun connectWithToken(host: String, accessToken: String): T3Server
 
