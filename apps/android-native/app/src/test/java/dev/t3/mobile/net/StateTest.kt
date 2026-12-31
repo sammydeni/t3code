@@ -60,6 +60,23 @@ class ThreadStateTest {
     private fun ids() = view().timeline.map { it.id }
 
     @Test
+    fun holdsALiveApprovalUntilItSaysWhatItAllows() {
+        snapshot(emptyList(), listOf(run("r", 1, "running")))
+        fun ask(sequence: Int, id: String) =
+            event(sequence, "runtime-request.updated", jsonOf("id" to id, "kind" to "command", "status" to "pending"))
+        ask(11, "q1")
+        assertTrue(view().approvals.isEmpty())
+        assertTrue(state.holdsApprovals)
+        event(12, "turn-item.updated", item("i", 2, "approval_request", "r", "requestId" to "q1", "prompt" to "rm a"))
+        assertEquals(listOf("rm a"), view().approvals.map { it.prompt })
+        assertFalse(state.holdsApprovals)
+        // An agent that never describes its request must still be answerable.
+        ask(13, "q2")
+        state.releaseApprovals()
+        assertEquals(listOf("q1", "q2"), view().approvals.map { it.requestId })
+    }
+
+    @Test
     fun streamsTextInPlace() {
         snapshot(listOf(row(item("u", 1, "user_message", "r", "text" to "Hi"))), listOf(run("r", 1, "running")))
         event(11, "turn-item.updated", item("a", 2, "assistant_message", "r", "text" to "He", "streaming" to true))
@@ -203,6 +220,19 @@ class ShellStateTest {
         state.apply(jsonOf("kind" to "thread.removed", "sequence" to 7, "location" to "active", "threadId" to "pin"))
         assertEquals(listOf("new", "old"), state.view().threads.map { it.id })
         assertEquals(7L, state.sequence)
+    }
+
+    @Test
+    fun repositoryIdentityRefreshKeepsThreadsAndCursor() {
+        load(thread("a", "2026-01-01T00:00:00.000Z"))
+        val refresh = jsonOf(
+            "kind" to "snapshot", "resolvedRepositoryIdentityRoots" to JSONArray(listOf("/repo")),
+            "snapshot" to jsonOf("snapshotSequence" to 9, "threads" to JSONArray()),
+        )
+        assertTrue(state.apply(refresh))
+        val renamed = thread("a", "2026-01-01T00:00:00.000Z").put("title", "Renamed")
+        state.apply(jsonOf("kind" to "thread.updated", "sequence" to 8, "location" to "active", "thread" to renamed))
+        assertEquals(listOf("Renamed"), state.view().threads.map { it.title })
     }
 
     @Test

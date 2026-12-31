@@ -60,6 +60,7 @@ internal class T3ClientImpl(
     /** False once the app has been in the background longer than the grace period. */
     private val awake = MutableStateFlow(true)
     private var supervisor: Job? = null
+    private var pendingRelease: ThreadState? = null
 
     private val shellState = ShellState()
     private val providerState = ProviderState()
@@ -375,7 +376,18 @@ internal class T3ClientImpl(
     private class Resync : Exception()
 
     private fun publish(state: ThreadState, stale: Boolean, error: String? = null) {
-        if (openThread.value === state) thread.value = state.view(stale, error)
+        if (openThread.value !== state) return
+        thread.value = state.view(stale, error)
+        if (!state.holdsApprovals || pendingRelease === state) return
+        pendingRelease = state
+        scope.launch {
+            delay(1_000)
+            if (pendingRelease !== state) return@launch
+            pendingRelease = null
+            if (openThread.value !== state) return@launch
+            state.releaseApprovals()
+            thread.value = thread.value?.let { state.view(it.stale, it.error) }
+        }
     }
 
     // Threads

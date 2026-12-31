@@ -149,6 +149,15 @@ fun Requests(detail: T3ThreadDetail, client: T3Client, session: Session) {
         key(a.requestId) {
             var feedback by remember { mutableStateOf("") }
             Text(a.title ?: a.kind, style = type.titleMedium)
+            if (a.prompt.isNullOrBlank()) {
+                Text(
+                    tr(
+                        "L’agente non ha fornito dettagli sulla richiesta.",
+                        "The agent provided no details about this request.",
+                    ),
+                    color = colors.error,
+                )
+            }
             listOfNotNull(a.prompt, a.reason).forEach { SelectionContainer { Text(it) } }
             if (a.supportsFeedback)
                 OutlinedTextField(feedback, { feedback = it }, label = { Text("Feedback") })

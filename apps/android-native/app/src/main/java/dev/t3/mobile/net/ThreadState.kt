@@ -26,6 +26,8 @@ internal class ThreadState(val threadId: String) {
     private val messages = HashMap<String, String>()
     /** Approval and question items by request id; they can lie outside the loaded window. */
     private val requestItems = HashMap<String, JSONObject>()
+    /** Live approvals whose item, which says what they allow, comes in a later event. */
+    private val undescribed = HashSet<String>()
     private val rows = ArrayList<Row>()
     private var latestLocalOrdinal: Long? = null
 
@@ -36,6 +38,7 @@ internal class ThreadState(val threadId: String) {
     var eventLogId: String? = null
         private set
     val loaded: Boolean get() = thread != null
+    val holdsApprovals: Boolean get() = undescribed.isNotEmpty()
 
     /** False when the update does not fit what is held: subscribe again from a snapshot. */
     fun apply(item: JSONObject): Boolean {
@@ -61,6 +64,9 @@ internal class ThreadState(val threadId: String) {
     fun invalidate() {
         sequence = null
     }
+
+    /** Shows approvals whose description never came, so the agent does not wait unseen. */
+    fun releaseApprovals() = undescribed.clear()
 
     fun prependHistory(cursor: String, page: JSONObject) {
         // A snapshot may have replaced the window while the page loaded.
@@ -94,7 +100,7 @@ internal class ThreadState(val threadId: String) {
             interactionMode = interactionMode(thread?.str("interactionMode")),
             status = status(),
             timeline = rows.mapNotNull { row -> row.ui?.takeIf { !row.local || visible(row.item) } },
-            approvals = pending.mapNotNull(::approval),
+            approvals = pending.filter { it.str("id") !in undescribed }.mapNotNull(::approval),
             questions = pending.mapNotNull(::questions),
             queued = runs.values.filter { it.str("status") == "queued" }
                 .sortedWith(compareBy({ it.long("queuePosition") ?: Long.MAX_VALUE }, { it.long("ordinal") }))
@@ -112,6 +118,7 @@ internal class ThreadState(val threadId: String) {
         thread = projection.obj("thread")
         listOf(runs, attempts, requests, messages, requestItems).forEach { it.clear() }
         rows.clear()
+        undescribed.clear()
         projection.arr("runs").objects().forEach { put(runs, it) }
         projection.arr("attempts").objects().forEach { put(attempts, it) }
         projection.arr("runtimeRequests").objects().forEach { put(requests, it) }
@@ -138,7 +145,12 @@ internal class ThreadState(val threadId: String) {
         when (val type = event.str("type").orEmpty()) {
             "run.created", "run.updated" -> put(runs, payload)
             "run-attempt.created", "run-attempt.updated" -> put(attempts, payload)
-            "runtime-request.updated" -> put(requests, payload)
+            "runtime-request.updated" -> {
+                val id = payload.str("id")
+                if (id != null && id !in requests && id !in requestItems) undescribed += id
+                if (id != null && payload.str("status") != "pending") undescribed -= id
+                put(requests, payload)
+            }
             "message.updated" -> keepMessage(payload)
             "turn-item.updated" -> {
                 keepRequest(payload)
@@ -282,7 +294,10 @@ internal class ThreadState(val threadId: String) {
     }
 
     private fun keepRequest(item: JSONObject) {
-        item.str("requestId")?.let { requestItems[it] = item }
+        item.str("requestId")?.let {
+            requestItems[it] = item
+            undescribed -= it
+        }
     }
 
     private fun projectedRow(json: JSONObject): Row? {

@@ -304,6 +304,7 @@ data class PendingApproval(
     /** command, file-read, file-change, mcp-elicitation or permission. */
     val kind: String,
     val title: String?,
+    /** The command, path or question to allow. Null only when the agent gave none. */
     val prompt: String?,
     val reason: String?,
     /** What to offer, in order. Never empty. */

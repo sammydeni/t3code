@@ -20,6 +20,9 @@ internal class ShellState {
         val kind = item.str("kind")
         when (kind) {
             "snapshot" -> {
+                // Only refreshes repository identities, which this app does not show. Its thread
+                // list is empty, and on a resume its sequence is ahead of the rows that follow.
+                if (item.has("resolvedRepositoryIdentityRoots")) return true
                 val snapshot = item.obj("snapshot") ?: return false
                 projects.clear()
                 threads.clear()
