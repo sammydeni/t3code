@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProjectActionsTest {
+    @Test
+    fun projectMarksKeepProductNumbersAndWordBoundaries() {
+        assertEquals("OT", projectInitials("Omarchy-Tablet"))
+        assertEquals("Hx", projectInitials("hyperfix"))
+        assertEquals("T3", projectInitials("T3 mobile"))
+        assertEquals("T3", projectInitials("t3code"))
+        assertEquals("A", projectInitials("A"))
+        assertEquals("?", projectInitials("..."))
+    }
+
     private val model = ModelChoice("agent", "model")
 
     @Test

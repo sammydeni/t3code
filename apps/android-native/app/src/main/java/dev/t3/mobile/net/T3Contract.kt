@@ -191,6 +191,11 @@ data class T3Thread(
     val parentThreadId: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    /**
+     * Provider instance ids of the agents on this thread and its child threads, the selected one
+     * first. Earlier ones come from the server's history or from opening the thread here.
+     */
+    val providerIds: List<String> = listOf(model.instanceId),
 ) {
     val working: Boolean get() = status.active
     val needsAttention: Boolean get() = pendingRequestId != null
@@ -224,6 +229,8 @@ data class T3ThreadDetail(
     val hasMoreHistory: Boolean,
     /** Why the thread cannot be shown, such as when it was deleted. */
     val error: String? = null,
+    /** What the agent is doing now, in English. Null when idle, stale, waiting or answering. */
+    val activityLabel: String? = null,
 ) {
     val working: Boolean get() = status.active
 }

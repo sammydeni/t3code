@@ -67,6 +67,32 @@ fun App(client: T3Client, session: Session = viewModel()) {
     var pairError by remember { mutableStateOf<String?>(null) }
     var thread by rememberSaveable(active) { mutableStateOf<String?>(null) }
     var project by rememberSaveable(active) { mutableStateOf<String?>(null) }
+    var lastThread by rememberSaveable(active) { mutableStateOf<String?>(null) }
+    var showSession by rememberSaveable(active) { mutableStateOf(false) }
+    fun selectTab(index: Int) {
+        notebook = index == 3
+        showSession = index == 2
+        if (index == 0) {
+            thread = null
+            project = null
+        }
+        if (index == 1 || index == 2) {
+            if (thread == null && project == null) {
+                val rows = shell?.threads.orEmpty().filter { it.parentThreadId == null }
+                thread =
+                    (rows.firstOrNull { it.id == lastThread }
+                            ?: rows.firstOrNull { it.working }
+                            ?: rows.firstOrNull())
+                        ?.id
+                if (thread == null) project = shell?.projects?.firstOrNull { !it.archived }?.id
+                if (thread == null && project == null) {
+                    showSession = false
+                    session.report(tr("Aggiungi prima un progetto.", "Add a project first."))
+                }
+            }
+        }
+    }
+    LaunchedEffect(thread) { if (thread != null) lastThread = thread }
     val alerts = LocalPrefs.current.alerts
     val observedThread by rememberUpdatedState(thread)
     LaunchedEffect(active, alerts) {
@@ -103,6 +129,7 @@ fun App(client: T3Client, session: Session = viewModel()) {
     }
     val server = servers.find { it.id == active }
     fun back() {
+        showSession = false
         when {
             notebook -> notebook = false
             adding -> {
@@ -125,13 +152,31 @@ fun App(client: T3Client, session: Session = viewModel()) {
     Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
             when {
-                notebook ->
-                    Notebook(
-                        session.drafts["offline"].orEmpty(),
-                        { session.drafts["offline"] = it },
-                        ::back,
-                        session::report,
-                    )
+                notebook -> {
+                    Column(Modifier.weight(1f)) {
+                        Notebook(
+                            session.drafts["offline"].orEmpty(),
+                            { session.drafts["offline"] = it },
+                            ::back,
+                            session::report,
+                            if (servers.isEmpty() || adding) null
+                            else
+                                ({
+                                    selectTab(1)
+                                    val target = thread ?: project
+                                    if (target != null) {
+                                        val key = "$active/$target"
+                                        session.drafts[key] =
+                                            session.drafts[key]
+                                                .orEmpty()
+                                                .appendSpeech(session.drafts["offline"].orEmpty())
+                                        session.drafts.remove("offline")
+                                    }
+                                }),
+                        )
+                    }
+                    if (servers.isNotEmpty() && !adding) AppTabs(3, ::selectTab)
+                }
                 servers.isEmpty() || adding ->
                     Pairing(
                         servers,
@@ -196,6 +241,8 @@ fun App(client: T3Client, session: Session = viewModel()) {
                                 session,
                                 thread,
                                 shell?.projects?.find { it.id == project },
+                                showSession,
+                                ::selectTab,
                                 ::back,
                                 {
                                     thread = it
@@ -211,7 +258,7 @@ fun App(client: T3Client, session: Session = viewModel()) {
                             servers,
                             shell,
                             { adding = true },
-                            { notebook = true },
+                            ::selectTab,
                             { project = it },
                             { thread = it },
                         )

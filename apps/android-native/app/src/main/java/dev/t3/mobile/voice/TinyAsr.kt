@@ -16,16 +16,27 @@ internal class TinyAsr(assets: AssetManager) : AutoCloseable {
             val text = StringBuilder()
             while (true) {
                 checkActive()
-                val words = JSONArray(String(next(file) ?: break, Charsets.UTF_8))
-                for (i in 0 until words.length()) {
-                    val word = words.getJSONObject(i)
-                    if (text.isNotEmpty() && !word.optBoolean("join")) text.append(' ')
-                    text.append(word.getString("text"))
-                }
+                text.appendWords(JSONArray(String(next(file) ?: break, Charsets.UTF_8)))
             }
             return text.toString().trim()
         } finally {
             close(file)
+        }
+    }
+
+    /** Starts a streaming recognition for a preview. Close it before this recognizer. */
+    fun live(language: String) = Live(openLive(models, language))
+
+    inner class Live internal constructor(private var session: Long) : AutoCloseable {
+        private val transcript = LiveTranscript()
+
+        /** Feeds up to [LIVE_SAMPLES] of 16 kHz mono PCM and returns everything heard so far. */
+        fun push(pcm: ShortArray, offset: Int, count: Int): String =
+            transcript.accept(String(pushLive(session, pcm, offset, count)!!, Charsets.UTF_8))
+
+        override fun close() {
+            closeLive(session)
+            session = 0
         }
     }
 
@@ -41,8 +52,14 @@ internal class TinyAsr(assets: AssetManager) : AutoCloseable {
     private external fun finish(file: Long)
     private external fun next(file: Long): ByteArray?
     private external fun close(file: Long)
+    private external fun openLive(models: Long, language: String): Long
+    private external fun pushLive(session: Long, pcm: ShortArray, offset: Int, count: Int): ByteArray?
+    private external fun closeLive(session: Long)
 
-    private companion object {
+    companion object {
+        /** 0.32 s, the engine's streaming step. */
+        const val LIVE_SAMPLES = 5120
+
         init { System.loadLibrary("tinyasr_jni") }
     }
 }

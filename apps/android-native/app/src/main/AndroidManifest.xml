@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
     <application android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:label="Cadenza" android:localeConfig="@xml/locales"
         android:icon="@drawable/cadenza" android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

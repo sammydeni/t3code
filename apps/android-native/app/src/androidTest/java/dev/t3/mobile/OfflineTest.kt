@@ -22,6 +22,19 @@ class OfflineTest {
                 val result = asr.transcribe(language, samples, samples.size) {}
                 android.util.Log.i("OfflineTest", "$language $result")
                 assertTrue(result, result.contains(keyword, ignoreCase = true))
+
+                // The streaming preview has words before the recording ends.
+                asr.live(language).use { live ->
+                    var early = ""
+                    var at = 0
+                    while (at < samples.size / 2) {
+                        val count = minOf(TinyAsr.LIVE_SAMPLES, samples.size - at)
+                        early = live.push(samples, at, count)
+                        at += count
+                    }
+                    android.util.Log.i("OfflineTest", "$language preview $early")
+                    assertTrue(language, early.isNotBlank())
+                }
             }
         }
     }

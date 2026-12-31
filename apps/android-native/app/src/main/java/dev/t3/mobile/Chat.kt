@@ -3,8 +3,14 @@
 package dev.t3.mobile
 
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -16,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +35,8 @@ fun Chat(
     session: Session,
     id: String?,
     project: T3Project?,
+    options: Boolean,
+    selectTab: (Int) -> Unit,
     back: () -> Unit,
     open: (String) -> Unit,
 ) {
@@ -37,7 +46,10 @@ fun Chat(
     val shell by client.shell.collectAsStateWithLifecycle()
     val row = shell?.threads?.find { it.id == id }
     var panel by remember { mutableStateOf<Panel?>(null) }
-    val cwd = row?.worktreePath ?: shell?.projects?.find { it.id == row?.projectId }?.workspaceRoot
+    val cwd =
+        row?.worktreePath
+            ?: project?.workspaceRoot
+            ?: shell?.projects?.find { it.id == row?.projectId }?.workspaceRoot
     val connection by client.connection.collectAsStateWithLifecycle()
     val activeServer by client.activeServerId.collectAsStateWithLifecycle()
     val draftKey = "$activeServer/${id ?: project?.id}"
@@ -58,7 +70,9 @@ fun Chat(
                         ModelChoice(p.instanceId, it.slug)
                     }
             }
-    var options by remember { mutableStateOf(false) }
+    var voicePage by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
+    BackHandler(tools) { tools = false }
     var menu by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf(false) }
     var term by remember { mutableStateOf("") }
@@ -122,7 +136,7 @@ fun Chat(
     LaunchedEffect(detail?.loaded) {
         if (id != null && detail?.loaded == true) session.runAction { client.markRead(id) }
     }
-    if (panel != null && row != null && cwd != null) {
+    if (panel != null && cwd != null && (panel != Panel.TERMINAL || row != null)) {
         WorkspacePanel(client, row, cwd, requireNotNull(panel)) { panel = null }
         return
     }
@@ -145,7 +159,14 @@ fun Chat(
                         overflow = TextOverflow.Ellipsis,
                     )
             }
-            Glyph(Icons.Rounded.Tune, tr("Sessione", "Session")) { options = true }
+            if (cwd != null)
+                Glyph(
+                    if (tools) Icons.Rounded.Close else Icons.Rounded.FolderOpen,
+                    tr("Strumenti progetto", "Project tools"),
+                ) {
+                    tools = !tools
+                }
+            Glyph(Icons.Rounded.Tune, tr("Sessione", "Session")) { selectTab(2) }
             if (row != null)
                 Box {
                     Glyph(Icons.Rounded.MoreVert, tr("Azioni", "Actions")) { menu = true }
@@ -166,29 +187,6 @@ fun Chat(
                             },
                             leadingIcon = { Icon(Icons.Rounded.Archive, null) },
                         )
-                        if (cwd != null) {
-                            DropdownMenuItem(
-                                { Text(tr("File del progetto", "Project files")) },
-                                {
-                                    menu = false
-                                    panel = Panel.FILES
-                                },
-                            )
-                            DropdownMenuItem(
-                                { Text(tr("Modifiche Git", "Git changes")) },
-                                {
-                                    menu = false
-                                    panel = Panel.DIFF
-                                },
-                            )
-                            DropdownMenuItem(
-                                { Text(tr("Terminale", "Terminal")) },
-                                {
-                                    menu = false
-                                    panel = Panel.TERMINAL
-                                },
-                            )
-                        }
                         DropdownMenuItem(
                             { Text(tr("Rinomina", "Rename")) },
                             {
@@ -223,6 +221,56 @@ fun Chat(
                     }
                 }
         }
+        AnimatedVisibility(
+            tools && cwd != null,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                listOf(
+                        Triple(Panel.FILES, Icons.Rounded.Folder, "File"),
+                        Triple(Panel.TERMINAL, Icons.Rounded.Terminal, tr("Terminale", "Terminal")),
+                        Triple(Panel.DIFF, Icons.Rounded.AccountTree, "Git"),
+                    )
+                    .forEach { (kind, image, name) ->
+                        Surface(
+                            {
+                                if (kind == Panel.TERMINAL && row == null) {
+                                    session.report(
+                                        tr(
+                                            "Invia il primo messaggio per aprire il terminale della chat.",
+                                            "Send a first message to open this chat’s terminal.",
+                                        )
+                                    )
+                                } else {
+                                    panel = kind
+                                    tools = false
+                                }
+                            },
+                            Modifier.weight(1f),
+                            shape = RoundedCornerShape(20.dp),
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                Modifier.padding(vertical = 11.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(image, null, tint = colors.primary)
+                                Text(
+                                    name,
+                                    style = type.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+            }
+        }
         if (find)
             TextField(
                 term,
@@ -239,7 +287,7 @@ fun Chat(
                     }
                 },
             )
-        if (detail?.working == true || sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (sending) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (id == null) {
             Column(
                 Modifier.weight(1f)
@@ -290,11 +338,35 @@ fun Chat(
                         },
                     )
                 }
+                if (term.isBlank() && !detail.stale && connection is T3Connection.Connected)
+                    detail.activityLabel?.let { label ->
+                        item("current-activity") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    if (label == "Thinking") Icons.Rounded.Psychology
+                                    else Icons.Rounded.Terminal,
+                                    null,
+                                    Modifier.size(18.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    label,
+                                    style = type.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 val matches =
                     if (term.isBlank()) detail.timeline.asReversed()
                     else
                         detail.timeline.asReversed().filter { it.searchText().contains(term, true) }
-                if (matches.isEmpty())
+                if (matches.isEmpty() && (!detail.working || term.isNotBlank()))
                     item("empty-state") {
                         Text(
                             if (term.isBlank())
@@ -311,7 +383,13 @@ fun Chat(
                     matches,
                     key = { it.id },
                 ) {
-                    TimelineRow(it, open) { item -> client.loadToolOutput(id, item) }
+                    TimelineRow(
+                        it,
+                        open,
+                        { text -> edit(if (draft.isBlank()) text else draft + "\n" + text) },
+                    ) { item ->
+                        client.loadToolOutput(id, item)
+                    }
                 }
                 if (detail.hasMoreHistory)
                     item("more") {
@@ -356,7 +434,7 @@ fun Chat(
                         Icon(Icons.Rounded.AttachFile, tr("Allega", "Attach"))
                     }
                     TextButton(
-                        { options = true },
+                        { selectTab(2) },
                         Modifier.weight(1f),
                         contentPadding = PaddingValues(0.dp),
                     ) {
@@ -374,11 +452,12 @@ fun Chat(
                     }
                     VoiceControls(!sending, { edit(draft.appendSpeech(it)) }, session::report)
                     Spacer(Modifier.width(4.dp))
-                    if (detail?.working == true && draft.isBlank() && attachments.isEmpty()) {
+                    if (detail?.working == true) {
                         FilledIconButton({ session.runAction { client.stop(detail.id) } }) {
                             Icon(Icons.Rounded.Stop, tr("Interrompi", "Stop"))
                         }
-                    } else
+                    }
+                    if (detail?.working != true || draft.isNotBlank() || attachments.isNotEmpty())
                         FilledIconButton(
                             {
                                 sending = true
@@ -434,6 +513,40 @@ fun Chat(
                 }
             }
         }
+        AppTabs(1) { if (it == 3) voicePage = true else selectTab(it) }
+    }
+    if (voicePage) {
+        androidx.compose.ui.window.Dialog(
+            { voicePage = false },
+            properties =
+                androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = colors.surface) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                    Box(Modifier.weight(1f)) {
+                        Notebook(
+                            session.drafts["offline"].orEmpty(),
+                            { session.drafts["offline"] = it },
+                            { voicePage = false },
+                            session::report,
+                        ) {
+                            edit(draft.appendSpeech(session.drafts["offline"].orEmpty()))
+                            session.drafts.remove("offline")
+                            voicePage = false
+                        }
+                    }
+                    AppTabs(3) {
+                        if (it != 3) {
+                            voicePage = false
+                            selectTab(it)
+                        }
+                    }
+                }
+            }
+        }
     }
     if (archive && row != null)
         AlertDialog(
@@ -486,7 +599,7 @@ fun Chat(
             providers,
             id == null,
             detail?.working == true,
-            { options = false },
+            { selectTab(1) },
         ) { result ->
             if (id != null) {
                 if (result.model != initial.model && result.model != null)

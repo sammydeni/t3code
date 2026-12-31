@@ -32,7 +32,7 @@ internal enum class Panel {
 @Composable
 internal fun WorkspacePanel(
     client: T3Client,
-    thread: T3Thread,
+    thread: T3Thread?,
     cwd: String,
     panel: Panel,
     close: () -> Unit,
@@ -54,7 +54,7 @@ internal fun WorkspacePanel(
     val scope = rememberCoroutineScope()
     val server = remember { client.activeServerId.value }
     fun rpc() = (client as T3ClientImpl).workspaceSession(server)
-    fun terminal() = jsonOf("threadId" to thread.id, "terminalId" to "cadenza")
+    fun terminal() = jsonOf("threadId" to requireNotNull(thread).id, "terminalId" to "cadenza")
     fun write(data: String) {
         scope.launch {
             try {
@@ -136,7 +136,7 @@ internal fun WorkspacePanel(
                             .put("maxHistoryBytes", 65536)
                             .put("cols", 80)
                             .put("rows", 30)
-                    thread.worktreePath?.let { request.put("worktreePath", it) }
+                    thread?.worktreePath?.let { request.put("worktreePath", it) }
                     rpc().stream("terminal.attach", request).collect { batch ->
                         loading = false
                         for (event in batch) when (event.optString("type")) {

@@ -9,6 +9,8 @@ import dev.t3.mobile.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -26,8 +28,11 @@ class Dictation(context: Context) {
      * Records until [stop] or five minutes, then returns the transcript ("" if nobody spoke).
      * [language] is "it" or "en". The caller must already hold RECORD_AUDIO.
      * Throws CancellationException after [cancel], IllegalStateException if the microphone or model fails.
+     *
+     * While recording, [onPartial] receives the whole provisional transcript on a background thread. It is a
+     * preview only: the returned text comes from a second, full-context pass and can differ.
      */
-    suspend fun record(language: String): String {
+    suspend fun record(language: String, onPartial: (String) -> Unit = {}): String {
         require(language == "it" || language == "en") { "Unsupported language: $language" }
         return withContext(Dispatchers.IO) {
             coroutineScope {
@@ -36,15 +41,47 @@ class Dictation(context: Context) {
                 try {
                     // Load while the user speaks, so stopping goes straight to transcription.
                     var asr: TinyAsr? = null
+                    var preview: Job? = null
                     val loading = launch { asr = TinyAsr(assets) }
                     try {
                         val pcm = ShortArray(MAX_SECONDS * SAMPLE_RATE)
-                        val count = capture(pcm) { ensureActive() }
+                        // Recognition runs beside capture, so a slow phone delays the preview, not the microphone.
+                        val captured = Channel<Int>(Channel.CONFLATED)
+                        preview = launch {
+                            loading.join()
+                            asr!!.live(language).use { live ->
+                                var at = 0
+                                var shown = ""
+                                for (available in captured) {
+                                    // After stop, drop the backlog: the final pass reads the whole recording.
+                                    while (at < available && !stopped) {
+                                        ensureActive()
+                                        val step = minOf(available - at, TinyAsr.LIVE_SAMPLES)
+                                        val text = live.push(pcm, at, step)
+                                        at += step
+                                        ensureActive()
+                                        if (text != shown) {
+                                            shown = text
+                                            onPartial(text)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val count = capture(pcm, { captured.trySend(it) }) { ensureActive() }
+                        stopped = true // Also when the time limit ended the recording.
+                        captured.close()
+                        preview.join()
                         loading.join()
                         ensureActive()
                         asr!!.transcribe(language, pcm, count) { ensureActive() }
                     } finally {
-                        withContext(NonCancellable) { loading.join() }
+                        // Do not release native models until the streaming session has closed,
+                        // even if recording was cancelled during a JNI push.
+                        withContext(NonCancellable) {
+                            preview?.cancelAndJoin()
+                            loading.join()
+                        }
                         asr?.close()
                     }
                 } finally {
@@ -62,7 +99,7 @@ class Dictation(context: Context) {
 
     /** Fills [pcm] from the microphone and returns the number of samples. */
     @SuppressLint("MissingPermission") // The UI asks before calling record.
-    private fun capture(pcm: ShortArray, checkActive: () -> Unit): Int {
+    private fun capture(pcm: ShortArray, onCaptured: (Int) -> Unit, checkActive: () -> Unit): Int {
         val minBytes = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
@@ -81,6 +118,7 @@ class Dictation(context: Context) {
                 val read = recorder.read(pcm, count, minOf(READ_SAMPLES, pcm.size - count))
                 check(read > 0) { micError() }
                 count += read
+                onCaptured(count)
             }
             return count
         } finally {

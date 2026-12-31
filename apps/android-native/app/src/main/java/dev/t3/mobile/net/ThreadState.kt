@@ -85,6 +85,20 @@ internal class ThreadState(val threadId: String) {
 
     fun activeRunId(): String? = runs.values.lastOrNull { it.str("status") in ACTIVE }?.str("id")
 
+    /** Instances that ran a turn here, for servers whose shell carries no history. */
+    fun providerIds(): List<String> = runs.values
+        .filter { it.str("startedAt") != null }
+        .mapNotNull { it.str("providerInstanceId") }
+        .distinct()
+
+    private fun activity(): String? {
+        if (requests.values.any { it.str("status") == "pending" }) return null
+        // A "waiting" run has ended its turn and only awaits its checkpoint.
+        val run = runs.values.lastOrNull { it.str("status") in WORKING } ?: return null
+        val id = run.str("id")
+        return activityLabel(rows.filter { it.local && it.item.str("runId") == id }.map { it.item })
+    }
+
     fun view(stale: Boolean, error: String?): T3ThreadDetail {
         val thread = thread
         val visible = visibility()
@@ -110,6 +124,7 @@ internal class ThreadState(val threadId: String) {
                 },
             hasMoreHistory = historyCursor != null,
             error = error,
+            activityLabel = if (stale || error != null) null else activity(),
         )
     }
 
@@ -314,7 +329,8 @@ internal class ThreadState(val threadId: String) {
     private fun rowKey(source: String, id: String) = if (source == threadId) id else "$source:$id"
 
     private companion object {
-        val ACTIVE = setOf("preparing", "starting", "running", "waiting")
+        val WORKING = setOf("preparing", "starting", "running")
+        val ACTIVE = WORKING + "waiting"
         val DEFAULT_OPTIONS = listOf(
             ApprovalOption(ApprovalDecision.ACCEPT, "Allow once"),
             ApprovalOption(ApprovalDecision.ACCEPT_FOR_SESSION, "Allow session"),

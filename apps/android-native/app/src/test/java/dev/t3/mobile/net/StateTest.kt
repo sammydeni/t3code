@@ -77,6 +77,31 @@ class ThreadStateTest {
     }
 
     @Test
+    fun saysWhatTheLiveRunIsDoing() {
+        fun command(id: String, ordinal: Int, status: String, input: String) =
+            item(id, ordinal, "command_execution", "r", "status" to status, "input" to input)
+        snapshot(emptyList(), listOf(run("r", 1, "running")))
+        fun put(sequence: Int, item: JSONObject): String? {
+            event(sequence, "turn-item.updated", item)
+            return view().activityLabel
+        }
+        assertEquals("Thinking", view().activityLabel)
+        assertEquals("Running cat", put(11, command("c", 1, "running", "/bin/bash -lc 'cd /w && cat a.txt'")))
+        assertEquals("Running 2 commands", put(12, command("d", 2, "running", "ls")))
+        put(13, command("c", 1, "completed", "cat a.txt"))
+        assertEquals("Ran ls", put(14, command("d", 2, "completed", "ls")))
+        assertNull(put(15, item("a", 3, "assistant_message", "r", "text" to "Hi", "streaming" to true)))
+        assertEquals("Thinking", put(16, item("a", 3, "assistant_message", "r", "text" to "Hi", "streaming" to false)))
+        assertEquals("Using Read", put(17, item("t", 4, "dynamic_tool", "r", "status" to "running", "toolName" to "Read")))
+        event(18, "runtime-request.updated", jsonOf("id" to "q", "kind" to "command", "status" to "pending"))
+        assertNull(view().activityLabel)
+        event(19, "runtime-request.updated", jsonOf("id" to "q", "kind" to "command", "status" to "resolved"))
+        assertNull(state.view(stale = true, error = null).activityLabel)
+        event(20, "run.updated", run("r", 1, "waiting"))
+        assertNull(view().activityLabel)
+    }
+
+    @Test
     fun streamsTextInPlace() {
         snapshot(listOf(row(item("u", 1, "user_message", "r", "text" to "Hi"))), listOf(run("r", 1, "running")))
         event(11, "turn-item.updated", item("a", 2, "assistant_message", "r", "text" to "He", "streaming" to true))
@@ -220,6 +245,21 @@ class ShellStateTest {
         state.apply(jsonOf("kind" to "thread.removed", "sequence" to 7, "location" to "active", "threadId" to "pin"))
         assertEquals(listOf("new", "old"), state.view().threads.map { it.id })
         assertEquals(7L, state.sequence)
+    }
+
+    @Test
+    fun namesEveryAgentOfAThreadAndItsChildren() {
+        fun row(id: String, instance: String, vararg more: Pair<String, Any?>) =
+            thread(id, "2026-01-01T00:00:00.000Z", *more)
+                .put("modelSelection", jsonOf("instanceId" to instance, "model" to "m"))
+        val child = jsonOf("parentThreadId" to "p", "relationshipToParent" to "subagent")
+        load(row("p", "claudeAgent"), row("c", "codex", "lineage" to child))
+        fun ids(id: String) = state.view().threads.single { it.id == id }.providerIds
+        assertEquals(listOf("claudeAgent", "codex"), ids("p"))
+        assertEquals(listOf("codex"), ids("c"))
+        assertTrue(state.observe("c", listOf("work")))
+        assertFalse(state.observe("c", listOf("work")))
+        assertEquals(listOf("claudeAgent", "codex", "work"), ids("p"))
     }
 
     @Test

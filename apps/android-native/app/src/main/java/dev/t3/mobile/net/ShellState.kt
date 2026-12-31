@@ -8,12 +8,22 @@ internal class ShellState {
 
     private val projects = LinkedHashMap<String, T3Project>()
     private val threads = LinkedHashMap<String, Row>()
+    /** Kept across snapshots: an older server's rows name only the selected instance. */
+    private val observed = HashMap<String, Set<String>>()
     var sequence: Long? = null
         private set
     var eventLogId: String? = null
         private set
 
     fun thread(id: String): JSONObject? = threads[id]?.json
+
+    /** Remembers agents seen in an opened thread. True when that adds one. */
+    fun observe(threadId: String, providerIds: List<String>): Boolean {
+        val held = observed[threadId].orEmpty()
+        if (held.containsAll(providerIds)) return false
+        observed[threadId] = held + providerIds
+        return true
+    }
 
     /** False when a patch names an unknown thread: subscribe again from a snapshot. */
     fun apply(item: JSONObject): Boolean {
@@ -69,16 +79,39 @@ internal class ShellState {
     fun clear() {
         projects.clear()
         threads.clear()
+        observed.clear()
         sequence = null
         eventLogId = null
     }
 
     fun view() = T3Shell(
         projects = projects.values.sortedWith(compareByDescending<T3Project> { it.pinned }.thenBy { it.title.lowercase() }),
-        threads = threads.values
-            .sortedWith(compareByDescending<Row> { it.thread?.pinned == true }.thenByDescending { it.sortAt })
-            .mapNotNull { it.thread },
+        threads = withFamilyProviders(
+            threads.values
+                .sortedWith(compareByDescending<Row> { it.thread?.pinned == true }.thenByDescending { it.sortAt })
+                .mapNotNull { it.thread },
+        ),
     )
+
+    /** Adds the agents of child threads to every thread above them. */
+    private fun withFamilyProviders(list: List<T3Thread>): List<T3Thread> {
+        val byId = list.associateBy { it.id }
+        val ids = HashMap<String, LinkedHashSet<String>>()
+        for (thread in list) {
+            val own = thread.providerIds + observed[thread.id].orEmpty()
+            val visited = HashSet<String>()
+            var at: T3Thread? = thread
+            while (at != null && visited.add(at.id)) {
+                // Seed with the thread's own selection so it stays first.
+                ids.getOrPut(at.id) { LinkedHashSet(byId.getValue(at.id).providerIds) }.addAll(own)
+                at = at.parentThreadId?.let(byId::get)
+            }
+        }
+        return list.map { thread ->
+            val all = ids.getValue(thread.id).toList()
+            if (all == thread.providerIds) thread else thread.copy(providerIds = all)
+        }
+    }
 
     private fun putProject(json: JSONObject) {
         project(json)?.let { projects[it.id] = it }

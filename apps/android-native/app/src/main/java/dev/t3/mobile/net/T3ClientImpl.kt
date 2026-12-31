@@ -388,6 +388,9 @@ internal class T3ClientImpl(
     private fun publish(state: ThreadState, stale: Boolean, error: String? = null) {
         if (openThread.value !== state) return
         thread.value = state.view(stale, error)
+        if (shellState.observe(state.threadId, state.providerIds()) && shell.value != null) {
+            shell.value = shellState.view()
+        }
         if (!state.holdsApprovals || pendingRelease === state) return
         pendingRelease = state
         scope.launch {

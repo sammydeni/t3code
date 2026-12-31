@@ -57,6 +57,15 @@ JNI(jlong, open)(JNIEnv *env, jobject self, jlong models, jstring language) {
     return (jlong)(intptr_t)file;
 }
 
+// UTF-8 bytes, not a jstring: NewStringUTF expects Java's modified UTF-8. NULL for NULL.
+static jbyteArray utf8(JNIEnv *env, const char *json) {
+    if (!json) return NULL;
+    jsize n = (jsize)strlen(json);
+    jbyteArray bytes = (*env)->NewByteArray(env, n);
+    if (bytes) (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)json);
+    return bytes;
+}
+
 JNI(void, push)(JNIEnv *env, jobject self, jlong file, jshortArray pcm, jint count) {
     (void)self;
     jshort in[1024];
@@ -76,18 +85,44 @@ JNI(void, finish)(JNIEnv *env, jobject self, jlong file) {
     tinyasr_file_finish((tinyasr_file *)(intptr_t)file);
 }
 
-// UTF-8 bytes, not a jstring: NewStringUTF expects Java's modified UTF-8.
 JNI(jbyteArray, next)(JNIEnv *env, jobject self, jlong file) {
     (void)self;
-    const char *json = tinyasr_file_next((tinyasr_file *)(intptr_t)file);
-    if (!json) return NULL;
-    jsize n = (jsize)strlen(json);
-    jbyteArray bytes = (*env)->NewByteArray(env, n);
-    if (bytes) (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)json);
-    return bytes;
+    return utf8(env, tinyasr_file_next((tinyasr_file *)(intptr_t)file));
 }
 
 JNI(void, close)(JNIEnv *env, jobject self, jlong file) {
     (void)env, (void)self;
     tinyasr_file_free((tinyasr_file *)(intptr_t)file);
+}
+
+JNI(jlong, openLive)(JNIEnv *env, jobject self, jlong models, jstring language) {
+    (void)self;
+    const char *lang = (*env)->GetStringUTFChars(env, language, NULL);
+    if (!lang) return 0;
+    char err[256] = "TinyASR could not start";
+    tinyasr_session *session =
+        tinyasr_session_new((tinyasr_models *)(intptr_t)models, lang, NULL, 0, 0, err, sizeof err);
+    (*env)->ReleaseStringUTFChars(env, language, lang);
+    if (!session) fail(env, err);
+    return (jlong)(intptr_t)session;
+}
+
+// At most 0.32 s (5120 samples) per call, so the caller can stop between calls.
+JNI(jbyteArray, pushLive)(JNIEnv *env, jobject self, jlong session, jshortArray pcm, jint offset, jint count) {
+    (void)self;
+    jshort in[5120];
+    float out[5120];
+    if (count < 0 || count > 5120) {
+        fail(env, "TinyASR live chunk is too large");
+        return NULL;
+    }
+    (*env)->GetShortArrayRegion(env, pcm, offset, count, in);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    for (jint i = 0; i < count; i++) out[i] = in[i] / 32768.0f;
+    return utf8(env, tinyasr_session_push((tinyasr_session *)(intptr_t)session, out, (size_t)count));
+}
+
+JNI(void, closeLive)(JNIEnv *env, jobject self, jlong session) {
+    (void)env, (void)self;
+    tinyasr_session_free((tinyasr_session *)(intptr_t)session);
 }

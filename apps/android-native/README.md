@@ -27,9 +27,14 @@ Il fork usa il flusso OAuth per dispositivi e l’abbinamento del server. Il red
 
 Sul computer genera un codice in T3 Code, nelle impostazioni di condivisione e accesso. Scansiona il QR oppure incolla il link completo. Puoi anche inserire l'indirizzo e il codice separatamente. Usa HTTPS o una rete privata affidabile. Se usi HTTP, credenziali e contenuti viaggiano in chiaro. I token salvati sono cifrati tramite Android Keystore.
 
-L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di orchestrazione 2. Sono disponibili più computer, ricerca e filtri, progetti, chat in streaming, modelli e opzioni, worktree, allegati, coda, approvazioni e domande. Il menu della conversazione apre i file, le modifiche Git e un terminale a righe. Le bozze restano in memoria finché è attiva la sessione dell'app.
+L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di orchestrazione 2. Sono disponibili più computer, ricerca e filtri, progetti, chat in streaming, modelli e opzioni, worktree, allegati, coda, approvazioni e domande. Il pulsante cartella accanto alle impostazioni della conversazione apre i file, le modifiche Git e un terminale a righe. Le bozze restano in memoria finché è attiva la sessione dell'app.
 
-## Funzioni della versione 0.3.0
+## Funzioni della versione 0.4.0
+
+- In Progetti le attività in corso sono in cima. Le sigle indicano il progetto e le piccole icone indicano gli agenti identificati dal computer. Su server senza cronologia potresti dover aprire una chat per vederli entrambi.
+- Il tachimetro della Home mostra le quote per tutti i progetti del computer selezionato. Alcuni provider non comunicano questo dato. Il comando Aggiorna richiede una nuova lettura.
+- Tocca il nome di un progetto per sfogliarne le cartelle. Il terminale usa una conversazione esistente. Per un worktree apri gli strumenti direttamente dalla sua chat.
+- In chat l’attività corrente scorre con i messaggi. Gli output lunghi hanno uno scorrimento interno e un pulsante per richiuderli. Tieni premuto un messaggio per citarlo, copiarlo, selezionare il testo, inserirlo nella bozza o condividerlo.
 
 - In Sessione puoi cercare un modello e modificare permessi, piano e opzioni disponibili. Conferma con Applica.
 - Puoi filtrare le conversazioni non lette, cercare nei messaggi caricati, copiare, condividere e ascoltare le risposte.
@@ -41,7 +46,7 @@ L'app comunica tramite HTTP e WebSocket con server che parlano il protocollo di 
 
 TinyASR è il motore predefinito. Il riconoscimento vocale Android opzionale può trasmettere audio al servizio configurato sul telefono. Le indicazioni offline seguenti valgono per TinyASR.
 
-Puoi aprire la bozza offline anche senza abbinamento. Seleziona IT o EN, tocca il microfono, parla e premi il quadrato per trascrivere. La X annulla. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
+Puoi aprire la bozza offline anche senza abbinamento. Seleziona italiano o inglese, tocca il microfono e parla. TinyASR mostra una trascrizione provvisoria durante la registrazione. Il quadrato ferma la dettatura e avvia una rilettura completa che inserisce il testo finale una sola volta. L’anteprima continua richiede più lavoro al processore e può aumentare il consumo della batteria. La X annulla. La registrazione si interrompe dopo cinque minuti. L'audio rimane in memoria sul dispositivo. Il testo è modificabile e l'invio in chat è manuale. Per parlare con un agente è necessario il server.
 
 Il modello Telegram TinyASR `en-es-it-pt` e Silero VAD sono inclusi nell'APK, insieme alle licenze Apache 2.0 e MIT. Per rigenerarli da [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) servono Rust, NDK r28 o successivo e i target Android.
 

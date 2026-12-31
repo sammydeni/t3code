@@ -73,12 +73,13 @@ internal fun threadRow(json: JSONObject): T3Thread? {
         lineage?.bool("sideChat") == true || lineage?.bool("workflowStep") == true
     val resultAt = json.time(if (json.bool("latestRunQuiet")) "lastResultAt" else "latestRunCompletedAt")
     val visitedAt = json.time("lastVisitedAt")
+    val model = modelChoice(json.obj("modelSelection")) ?: return null
     return T3Thread(
         id = json.str("id") ?: return null,
         projectId = json.str("projectId") ?: return null,
         title = json.str("title").orEmpty(),
         status = status,
-        model = modelChoice(json.obj("modelSelection")) ?: return null,
+        model = model,
         runtimeMode = runtimeMode(json.str("runtimeMode")),
         interactionMode = interactionMode(json.str("interactionMode")),
         branch = json.str("branch"),
@@ -94,6 +95,7 @@ internal fun threadRow(json: JSONObject): T3Thread? {
         parentThreadId = lineage?.str("parentThreadId")?.takeIf { nested },
         createdAt = json.time("createdAt") ?: 0,
         updatedAt = json.time("updatedAt") ?: 0,
+        providerIds = (listOf(model.instanceId) + json.arr("providerInstanceHistory").strings()).distinct(),
     )
 }
 
